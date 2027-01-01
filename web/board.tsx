@@ -27,6 +27,13 @@ function Word({ text }: { text: string }) {
   return <span class={parts.length > 1 ? 'two' : ''} style={{ fontStretch: `${stretch}%`, '--w': width.toFixed(3), '--whole': (parts.length > 1 ? measure(text, stretch) : width).toFixed(3) }}>{text}</span>;
 }
 
+/** How wide a text is in ems, set as narrow as its length calls for. */
+export function useFit(text: string, normal: number) {
+  useFonts();
+  const stretch = longestWord(text) >= 11 ? 64 : normal;
+  return { stretch, width: measure(text, stretch) };
+}
+
 /** Draw again once the fonts are here, because text is measured to fit. */
 function useFonts() {
   const [, again] = useReducer((n: number) => n + 1, 0);

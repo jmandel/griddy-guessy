@@ -2,6 +2,7 @@ import { useEffect, useLayoutEffect, useRef, useState } from 'preact/hooks';
 import { MAX_NAME, MAX_WORD, label, whyNotClue, wordsOf, type Square, type View } from '../core/game.ts';
 import type { ToServer } from '../core/protocol.ts';
 import { Board, Tile } from './board.tsx';
+import { Clues } from './clues.tsx';
 import { LeaveForGood } from './leave.tsx';
 import { RoomLink, ShareLink } from './share.tsx';
 import { SizeMenu } from './size.tsx';
@@ -22,8 +23,8 @@ interface Props {
 export function Game({ room, view, sending, status, refused, send, rename, leaveForGood }: Props) {
   const [chosen, setChosen] = useState<number | null>(null);
   const [menu, setMenu] = useState(false);
+  const [changing, setChanging] = useState(false);
   const others = view.clues.filter((c) => !c.mine && !c.youKnew);
-  const known = view.clues.filter((c) => c.youKnew);
   const clue = others.find((c) => c.id === chosen) ?? null;
   const mine = view.me.square ?? view.clues.find((c) => c.mine)?.square ?? null;
 
@@ -60,7 +61,9 @@ export function Game({ room, view, sending, status, refused, send, rename, leave
 
   const notice = status === 'cut off' ? 'You are disconnected. Trying to reconnect…'
     : status === 'paused' ? 'The room was quiet, so the connection was closed. Tap anywhere to come back.'
-    : refused ?? peek ?? result ?? (clue || view.over ? null : view.news.at(-1)?.text);
+    : refused ?? peek ?? result ?? (view.clues.length || view.over ? null : view.news.at(-1)?.text);
+  // On a laptop, a clue people can see without the tab in front of them.
+  useEffect(() => { document.title = others.length ? `“${others[0]!.word}” – ${room}` : `${room} – Griddy Guessy`; }, [others[0]?.word, room]);
   return (
     <main class="game">
       <header>
@@ -72,17 +75,8 @@ export function Game({ room, view, sending, status, refused, send, rename, leave
       <section class="panel">
         {notice && <p class={`news ${notice === result || notice === refused || notice === peek ? 'loud' : ''}`} role="status" key={notice}>{notice}</p>}
         {view.over ? <Over view={view} send={send} /> : <>
-          {clue && <Guessing view={view} clue={clue} putBack={() => setChosen(null)} lockIn={lockIn} />}
-          {!clue && others.length > 0 && (
-            <div class="clues">
-              <h2>{others.length === 1 ? 'A clue to guess' : 'Clues to guess'}</h2>
-              <ul>{others.map((c) => <li key={c.id}><button onClick={() => { setChosen(c.id); scrollTo({ top: 0, behavior: 'smooth' }); }}><b>{c.word}</b><span><From view={view} clue={c} /></span></button></li>)}</ul>
-            </div>
-          )}
-          {/* Above the clues to guess until yours is out, then below. Kept while
-              guessing, so a half-typed clue is still there after. */}
-          <div hidden={!!clue} class={given ? 'given' : 'first'}><MyCard view={view} send={send} /></div>
-          {!clue && known.map((c) => <p class="known" key={c.id}>You had {label(view, c.square!)} too, but {c.name} gave a clue for it first: <b>{c.word}</b>. The others guess that one.</p>)}
+          <Clues view={view} chosen={clue} choose={setChosen} lockIn={lockIn} change={() => setChanging(true)} />
+          <MyCard view={view} send={send} changing={changing} setChanging={setChanging} />
         </>}
         <People room={room} view={view} />
       </section>
@@ -172,12 +166,12 @@ function useLockedIn(view: View): { square: Square; right: boolean; word: string
   return moment;
 }
 
-function MyCard({ view, send }: { view: View; send: Props['send'] }) {
+/** Your square, and the clue you are writing for it. */
+function MyCard({ view, send, changing, setChanging }: { view: View; send: Props['send']; changing: boolean; setChanging(on: boolean): void }) {
   const [problem, setProblem] = useState<string>();
   const given = view.clues.find((c) => c.mine);
   const square = view.me.square ?? given?.square ?? null;
   const [word, setWord] = useState('');
-  const [changing, setChanging] = useState(false);
   // Someone took the square this player was writing a clue for. Until they
   // have seen that, what they type must not become a clue for the next one.
   const [lost, setLost] = useState<Square | null>(null);
@@ -193,6 +187,11 @@ function MyCard({ view, send }: { view: View; send: Props['send'] }) {
     setWord(''); setChanging(false);
   }, [square, view.round, given?.word]);
 
+  // A clue arriving above pushes this down: keep what is being typed in sight
+  // (a phone's keyboard may cover the rest).
+  useLayoutEffect(() => { if (document.activeElement === input.current) input.current?.closest('.mine')?.scrollIntoView({ block: 'nearest' }); }, [view.clues.length]);
+  useEffect(() => { if (changing && given) { setWord(given.word); input.current?.focus(); } }, [changing]);
+
   if (lost !== null) {
     const by = view.clues.find((c) => c.youKnew && c.square === lost) ?? view.solved.find((s) => s.square === lost);
     return (
@@ -204,10 +203,7 @@ function MyCard({ view, send }: { view: View; send: Props['send'] }) {
   }
   if (square === null) return <p class="mine">Every square has had its clue. Help guess the last ones.</p>;
   const [a, b] = wordsOf(view, square);
-  if (given && !changing) {
-    const picks = given.picks.map((p) => `${p.name} votes ${label(view, p.square)}.`).join(' ');
-    return <div class="mine"><p>Your clue for {label(view, square)} is <b>{given.word}</b>. {picks || 'Someone else has to guess it.'} <button class="quiet" onClick={() => { setWord(given.word); setChanging(true); }}>Change it</button></p></div>;
-  }
+  if (given && !changing) return null; // it is on the table, with the others
   return (
     <form class="mine" onSubmit={(e) => { e.preventDefault(); const why = whyNotClue(view, square, word); setProblem(why); if (why) return; before.current.sent = true; send({ type: 'clue', square, word }); if (given?.word === word.trim()) setChanging(false); }}>
       <h2><small>Your square</small><span><b>{label(view, square)}</b> <mark class="across">{a}</mark> and <mark class="down">{b}</mark></span></h2>
@@ -219,24 +215,6 @@ function MyCard({ view, send }: { view: View; send: Props['send'] }) {
     </form>
   );
 }
-
-/** The clue you are working on sits right under the grid. */
-function Guessing({ view, clue, putBack, lockIn }: { view: View; clue: View['clues'][number]; putBack(): void; lockIn(clue: View['clues'][number], square: Square): void }) {
-  const yours = clue.picks.find((p) => p.you);
-  return (
-    <div class="guessingClue">
-      <p><b>{clue.word}</b> <span>{clue.was ? `${clue.name} changed this from “${clue.was}”` : `From ${clue.name}`}</span></p>
-      <p>{yours ? `Everyone sees your vote. Tap ${label(view, yours.square)} again to lock it in as the one guess.` : 'Tap a square to vote for it.'}</p>
-      <div class="line">
-        {yours && <button class="primary" onClick={() => lockIn(clue, yours.square)}>Lock in {label(view, yours.square)}</button>}
-        <button class="quiet" onClick={putBack}>Not now</button>
-      </div>
-    </div>
-  );
-}
-
-const From = ({ view, clue }: { view: View; clue: View['clues'][number] }) =>
-  <>From {clue.name}{clue.knew.length > 0 && `. ${clue.knew.join(' and ')} had the same square`}{clue.picks.filter((p) => !p.you).map((p) => `. ${p.name} votes ${label(view, p.square)}`).join('')}</>;
 
 const DOING = { thinking: 'is thinking', clue: 'gave a clue', waiting: 'is guessing', away: 'is away' };
 
