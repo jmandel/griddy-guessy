@@ -68,6 +68,10 @@ try {
   let pair = await sit(); await turn(pair, 'alpha'); await turn(pair, 'bravo');
   const rows = pair[0].view!.rows; await Bun.sleep(3000);
   check((await m.health())!.backup === 'on', 'with a bucket set the backup is on');
+  const [ana, ben] = pair, square = ana.view!.me.square!;
+  for (let i = 0; i < 80; i++) { ana.say({ type: 'clue', square, word: `busy${i}` }); await Bun.sleep(500); if ((await m.health())!.backup !== 'on') throw new Error('FAILED: it called a busy room behind'); }
+  ana.say({ type: 'takeBack' }); await until('it is taken back', () => ben.view!.clue === null); await Bun.sleep(3000);
+  check(true, 'and it is not called behind while people are playing without a pause');
   await m.crash(); rmSync(join(root, 'one'), { recursive: true });
   m = machine(join(root, 'two'), bucket); await m.up(); pair = await sit();
   check(words(pair[0].view!) === 'alpha bravo' && pair[0].view!.rows.join() === rows.join(), 'the machine is lost: a new one with an empty disk carries on with the same game');

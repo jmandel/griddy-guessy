@@ -24,7 +24,7 @@ export interface Backup {
 }
 
 const off: Backup = { status: () => 'off', saved() {}, stop: async () => {} };
-const CHECK_AFTER = 30_000;
+const CHECK_AFTER = 30_000, ARRIVES_WITHIN = 10_000;
 const KEEP = '720h'; // how far back a restore can go
 
 export function litestreamConfig(env: Env, file: string): string {
@@ -80,20 +80,26 @@ export async function startBackup(env: Env, dir: string, file: string): Promise<
 
   // Litestream can sit waiting on a bucket without a word, so ask the bucket
   // itself whether it has anything as new as our last move.
-  let savedAt = 0, checking: Timer | undefined, behind = false;
+  let saves: number[] = [], checking: Timer | undefined, behind = false;
   const check = async () => {
-    const upTo = savedAt, ask = run('ltx', '-config', config, '-level', 'all', file), giveUp = setTimeout(() => ask.kill('SIGKILL'), 15_000);
+    // Only moves that have had time to get there.
+    const due = saves.findLast((t) => t <= Date.now() - ARRIVES_WITHIN), ask = run('ltx', '-config', config, '-level', 'all', file), giveUp = setTimeout(() => ask.kill('SIGKILL'), 15_000);
     const text = await new Response(ask.stdout).text();
     clearTimeout(giveUp);
     const newest = Math.max(0, ...(text.match(/\d{4}-\d\d-\d\dT[\d:.]+(?:Z|[+-]\d\d:\d\d)/g) ?? []).map(Date.parse));
     const was = behind;
-    behind = newest + 2000 < upTo; // (its times are in whole seconds)
+    behind = due !== undefined && newest + 2000 < due; // (its times are in whole seconds)
+    if (!behind && due) saves = saves.filter((t) => t > due);
     if (behind !== was) console.error(behind ? 'backup: the bucket does not have the latest moves' : 'backup: the bucket is up to date again');
-    checking = behind || savedAt > upTo ? setTimeout(check, CHECK_AFTER) : undefined;
+    checking = saves.length ? setTimeout(check, CHECK_AFTER) : undefined;
   };
   return {
     status: () => (behind ? 'behind' : 'on'),
-    saved() { savedAt = Date.now(); checking ??= setTimeout(check, CHECK_AFTER); },
+    saved() {
+      saves.push(Date.now());
+      if (saves.length > 1000) saves.splice(500, 1); // (a long outage needs no more than the first and last)
+      checking ??= setTimeout(check, CHECK_AFTER);
+    },
     async stop() {
       stopping = true;
       clearTimeout(checking);
