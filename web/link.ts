@@ -1,10 +1,13 @@
 // The connection to the server: opens, notices when it has died, and comes
 // back by itself. The game's state is whatever view arrived last.
-import { CLOSED_IDLE, CLOSED_LEFT, type ToPage, type ToServer } from '../core/protocol.ts';
 import type { View } from '../core/game.ts';
+import { predict } from '../core/predict.ts';
+import { CLOSED_IDLE, CLOSED_LEFT, type Sent, type ToServer } from '../core/protocol.ts';
 
 /** 'cut off' only once it has lasted a few seconds: a blip isn't worth a word. */
 export type LinkStatus = 'fine' | 'cut off' | 'paused';
+
+export type Guessed = Extract<ToServer, { type: 'guess' }>;
 
 interface Options {
   url: string;
@@ -12,7 +15,8 @@ interface Options {
   name: string;
   /** The first grid's size, when creating a room. */
   size?: number;
-  onView(view: View): void;
+  /** `sending`: a guess on its way, whose result is not known yet. */
+  onView(view: View, sending: Guessed | null): void;
   onRefused(why: string): void;
   onStatus(status: LinkStatus): void;
   /** The player left for good, here or in another tab. */
@@ -30,9 +34,28 @@ export function leaveForGood(url: string, token: string): Promise<void> {
   });
 }
 
+/** A connection opened before it is needed: opening one takes several trips,
+ *  and may have to wake the server. */
+let early: WebSocket | null = null;
+export function connectEarly(url: string) {
+  if (early?.url === url && early.readyState <= WebSocket.OPEN) return;
+  early?.close();
+  early = new WebSocket(url);
+}
+function takeEarly(url: string) {
+  const ws = early;
+  early = null;
+  if (ws?.url === url && ws.readyState <= WebSocket.OPEN) return ws;
+  ws?.close();
+}
+
 export class Link {
   name: string;
   private ws: WebSocket | null = null;
+  private view: View | null = null;
+  /** Moves the server hasn't dealt with yet, shown as if it had. */
+  private moves: { n: number; m: ToServer }[] = [];
+  private sent = 0;
   private tries = 0;
   private retry = 0;
   private overdue = 0;
@@ -55,8 +78,17 @@ export class Link {
   }
 
   send(m: ToServer) {
-    if (this.ws?.readyState === WebSocket.OPEN) this.ws.send(JSON.stringify(m));
-    else this.o.onRefused('You are not connected right now. Try again in a moment.');
+    if (this.ws?.readyState === WebSocket.OPEN) {
+      this.ws.send(JSON.stringify(m));
+      this.moves.push({ n: ++this.sent, m });
+      this.show();
+    } else this.o.onRefused('You are not connected right now. Try again in a moment.');
+  }
+
+  private show() {
+    if (!this.view) return;
+    const sending = this.moves.findLast(({ m }) => m.type === 'guess')?.m as Guessed | undefined;
+    this.o.onView(this.moves.reduce((v, { m }) => predict(v, m), this.view), sending ?? null);
   }
 
   rename(name: string) {
@@ -81,21 +113,27 @@ export class Link {
 
   private open() {
     clearTimeout(this.retry);
-    const ws = this.ws = new WebSocket(this.o.url);
+    const ws = this.ws = takeEarly(this.o.url) ?? new WebSocket(this.o.url);
+    this.moves = [];
+    this.sent = 0;
     // A connection that never opens counts as dead too.
     this.expectAnswer();
-    ws.onopen = () => this.hello();
+    if (ws.readyState === WebSocket.OPEN) this.hello();
+    else ws.onopen = () => this.hello();
     ws.onmessage = ({ data }) => {
       if (ws !== this.ws) return;
       clearTimeout(this.overdue); this.overdue = 0;
       this.heardAt = performance.now();
-      const m: ToPage = JSON.parse(data);
-      if (m.type === 'refused') return this.o.onRefused(m.why);
-      if (m.type !== 'view') return;
-      this.tries = 0;
-      clearTimeout(this.cutOff); this.cutOff = 0;
-      this.o.onStatus('fine');
-      this.o.onView(m.view);
+      const m: Sent = JSON.parse(data);
+      this.moves = this.moves.filter(({ n }) => n > m.done);
+      if (m.type === 'view') {
+        this.view = m.view;
+        this.tries = 0;
+        clearTimeout(this.cutOff); this.cutOff = 0;
+        this.o.onStatus('fine');
+      }
+      if (m.type !== 'pong') this.show();
+      if (m.type === 'refused') this.o.onRefused(m.why);
     };
     ws.onclose = (e) => {
       if (ws !== this.ws) return;

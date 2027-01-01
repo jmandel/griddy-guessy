@@ -144,11 +144,10 @@ function handle(s: State, e: Event, now: number): string | undefined {
 
     case 'clue': {
       const word = tidy(e.word, MAX_WORD);
-      if (!word) return 'Type a clue first.';
       const mine = s.clues.find((c) => c.by === e.id);
       if (e.square !== (mine?.square ?? me.square)) return 'That square is no longer yours.';
-      if (word.includes(' ')) return 'A clue is one word.';
-      if (wordsOf(s, e.square).some((w) => w.toLowerCase() === word.toLowerCase())) return 'The clue can’t be one of the two words themselves.';
+      const why = whyNotClue(s, e.square, e.word);
+      if (why) return why;
       if (mine) {
         if (mine.word === word) return;
         tell(s, `${me.name} changed the clue “${mine.word}” to “${word}”.`);
@@ -212,6 +211,14 @@ function join(s: State, id: PlayerId, rawName: string, now: number): string | un
     s.players[id] = { name: unique, square: null, goneSince: null };
     tell(s, `${unique} joined.`);
   }
+}
+
+/** What is wrong with a clue, if anything. */
+export function whyNotClue(grid: { size: number; rows: string[]; cols: string[] }, square: Square, text: string): string | undefined {
+  const word = tidy(text, MAX_WORD);
+  if (!word) return 'Type a clue first.';
+  if (word.includes(' ')) return 'A clue is one word.';
+  if (wordsOf(grid, square).some((w) => w.toLowerCase() === word.toLowerCase())) return 'The clue can’t be one of the two words themselves.';
 }
 
 function whyNotGuess(s: State, id: PlayerId, clue: Clue | undefined, clueId: number, square: Square | null): string | undefined {
@@ -374,7 +381,7 @@ function tell(s: State, text: string, result = false) {
 /** "Ana", "Ana and Ben", "Ana, Ben and Cy" */
 const list = (xs: string[]) => (xs.length < 2 ? xs.join('') : `${xs.slice(0, -1).join(', ')} and ${xs.at(-1)}`);
 
-const tidy = (text: string, max: number) => [...text.replace(/\s+/g, ' ').trim()].slice(0, max).join('').trim();
+export const tidy = (text: string, max: number) => [...text.replace(/\s+/g, ' ').trim()].slice(0, max).join('').trim();
 
 /** A random whole number below `n` (mulberry32; its state is part of the game). */
 function below(s: State, n: number): number {

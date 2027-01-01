@@ -2,7 +2,7 @@
 import { createHash } from 'node:crypto';
 import { join, normalize } from 'node:path';
 import type { ServerWebSocket } from 'bun';
-import { CLOSED_IDLE, parseToServer, roomName, type ToPage } from '../core/protocol.ts';
+import { CLOSED_IDLE, parseToServer, roomName, type Sent, type ToPage } from '../core/protocol.ts';
 import { realClock, type Clock } from './clock.ts';
 import { Rooms, type Connection } from './rooms.ts';
 import type { Store } from './store.ts';
@@ -23,7 +23,7 @@ export interface Config {
   clock?: Clock;
 }
 
-interface Data { room: string; address: string; id: string | null; connection: Connection; allowance: number; allowanceAt: number; playedAt: number }
+interface Data { room: string; address: string; id: string | null; connection: Connection; allowance: number; allowanceAt: number; playedAt: number; moves: number }
 
 const PER_SECOND = 10, BURST = 40;
 
@@ -54,7 +54,7 @@ export function serve({ port, store, origins, webDir, maxConnections = 500, maxP
         const address = req.headers.get('fly-client-ip') ?? req.headers.get('x-forwarded-for')?.split(',')[0]!.trim() ?? server.requestIP(req)?.address ?? '';
         if (open.size >= maxConnections || (perAddress.get(address) ?? 0) >= maxPerAddress) return new Response('Too many connections.', { status: 503 });
         const now = clock.now();
-        const data = { room, address, id: null, connection: null!, allowance: BURST, allowanceAt: now, playedAt: now };
+        const data = { room, address, id: null, connection: null!, allowance: BURST, allowanceAt: now, playedAt: now, moves: 0 };
         return server.upgrade(req, { data }) ? undefined : new Response('This address is for WebSockets.', { status: 426 });
       }
       if (webDir) {
@@ -71,7 +71,7 @@ export function serve({ port, store, origins, webDir, maxConnections = 500, maxP
       sendPings: true,
       maxPayloadLength: 2048,
       open(ws) {
-        ws.data.connection = { send: (m: ToPage) => { ws.send(JSON.stringify(m)); }, close: (code) => ws.close(code) };
+        ws.data.connection = { send: (m: ToPage) => { ws.send(JSON.stringify({ ...m, done: ws.data.moves } satisfies Sent)); }, close: (code) => ws.close(code) };
         open.add(ws);
         perAddress.set(ws.data.address, (perAddress.get(ws.data.address) ?? 0) + 1);
       },
@@ -88,7 +88,7 @@ export function serve({ port, store, origins, webDir, maxConnections = 500, maxP
           const id = idOf(d.room, m.token);
           if (d.id && d.id !== id) return ws.close(1008, 'One player per connection.');
           d.id = id;
-        }
+        } else d.moves++;
         rooms.receive(d.room, d.connection, d.id, m);
       },
       close(ws) {

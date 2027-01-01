@@ -7,7 +7,7 @@ import { myName, forgetRoom, hasLeft, myRooms, playUrl, rememberName, rememberRo
 import { Board, Tile } from './board.tsx';
 import { Game } from './game.tsx';
 import { LeaveForGood } from './leave.tsx';
-import { Link, leaveForGood, type LinkStatus } from './link.ts';
+import { Link, connectEarly, leaveForGood, type Guessed, type LinkStatus } from './link.ts';
 import { RoomLink } from './share.tsx';
 import { SizeMenu } from './size.tsx';
 
@@ -40,6 +40,7 @@ function Welcome({ room, name, enter }: { room: string; name: string; enter(room
   const [newRoom, setNewRoom] = useState(suggestRoom);
   const [size, setSize] = useState(5);
   const target = room || roomName(newRoom);
+  useEffect(() => { const t = setTimeout(() => { if (target) connectEarly(playUrl(target)); }, room ? 0 : 300); return () => clearTimeout(t); }, [target]);
   return (
     <main class="welcome">
       <h1>Griddy Guessy</h1>
@@ -93,6 +94,7 @@ function Example() {
 
 function Room({ room, name, size, rename }: { room: string; name: string; size?: number; rename(name: string): void }) {
   const [view, setView] = useState<View | null>(null);
+  const [sending, setSending] = useState<Guessed | null>(null);
   const [status, setStatus] = useState<LinkStatus>('fine');
   const [refused, setRefused] = useState<{ why: string; n: number } | null>(null);
   const link = useRef<Link | null>(null);
@@ -102,7 +104,7 @@ function Room({ room, name, size, rename }: { room: string; name: string; size?:
     let n = 0;
     const l = link.current = new Link({
       url: playUrl(room), token, name, size,
-      onView: (v) => { setView(v); setRefused(null); },
+      onView: (v, s) => { setView(v); setSending(s); setRefused(null); },
       onRefused: (why) => setRefused({ why, n: ++n }),
       onStatus: setStatus,
       onLeft: () => { forgetRoom(room); location.replace('#'); },
@@ -110,7 +112,11 @@ function Room({ room, name, size, rename }: { room: string; name: string; size?:
     return () => { l.close(); document.title = 'Griddy Guessy'; };
   }, [room]);
   if (!view) return <main class="arriving"><p>{refused?.why ?? (status === 'cut off' ? `Still trying to reach ${room}…` : `Opening ${room}…`)}</p>{(refused || status === 'cut off') && <a href="#">Back to the start page</a>}</main>;
-  return <Game room={room} view={view} status={status} refused={refused?.why ?? null} send={(m) => { setRefused(null); link.current!.send(m); }} rename={(n) => { rename(n); link.current!.rename(n); }} leaveForGood={() => leaveRoom(room)} />;
+  return <Game room={room} view={view} sending={sending} status={status} refused={refused?.why ?? null} send={(m) => { setRefused(null); link.current!.send(m); }} rename={(n) => { rename(n); link.current!.rename(n); }} leaveForGood={() => leaveRoom(room)} />;
 }
 
 render(<App />, document.getElementById('app')!);
+
+// (An empty touch listener is what makes iPhones show pressed buttons at once.)
+document.addEventListener('touchstart', () => {}, { passive: true });
+void navigator.serviceWorker?.register('font-cache.js').catch(() => {});

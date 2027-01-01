@@ -4,7 +4,7 @@ import { mkdtempSync, rmSync } from 'node:fs';
 import { tmpdir } from 'node:os';
 import { join } from 'node:path';
 import { AWAY_AFTER, type View } from '../core/game.ts';
-import { CLOSED_IDLE, CLOSED_LEFT, roomName, type ToPage, type ToServer } from '../core/protocol.ts';
+import { CLOSED_IDLE, CLOSED_LEFT, roomName, type Sent, type ToServer } from '../core/protocol.ts';
 import { TestClock } from './clock.ts';
 import { serve, type Config } from './server.ts';
 import { fileStore } from './store.ts';
@@ -24,13 +24,15 @@ function start(more: Partial<Config> = {}) {
 class Page {
   view: View | null = null;
   refused: string[] = [];
+  done = 0;
   closed: number | null = null;
   ws: WebSocket;
   constructor(port: number, readonly name: string, room = 'den', token = `token-of-${name}-0123456789`, origin = ORIGIN, size?: number) {
     this.ws = new WebSocket(`ws://localhost:${port}/play?room=${room}`, { headers: { origin } } as any);
     this.ws.onopen = () => this.say({ type: 'hello', token, name, size });
     this.ws.onmessage = ({ data }) => {
-      const m: ToPage = JSON.parse(data);
+      const m: Sent = JSON.parse(data);
+      this.done = m.done;
       if (m.type === 'view') this.view = m.view;
       if (m.type === 'refused') this.refused.push(m.why);
     };
@@ -66,6 +68,15 @@ test('whoever creates a room chooses its first grid size, and later arrivals do 
   expect((await until(() => ben.view)).size).toBe(4);
   const cy = new Page(s.port, 'Cy', 'usual');
   expect((await until(() => cy.view)).size).toBe(5);
+});
+
+test('every message says how many of your moves it takes in', async () => {
+  const s = start();
+  const ana = new Page(s.port, 'Ana'), ben = new Page(s.port, 'Ben');
+  await until(() => ana.view?.players.length === 2 && ben.view);
+  ana.clue('two words'); ana.clue('salty'); ana.say({ type: 'ping' });
+  await until(() => ana.view!.clues.length);
+  expect([ana.done, ben.done, ana.refused.length]).toEqual([2, 0, 1]);
 });
 
 test('a refused move is explained only to whoever made it', async () => {

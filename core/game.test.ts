@@ -1,6 +1,7 @@
 import { describe, expect, test } from 'bun:test';
 import { AWAY_AFTER, FORGOTTEN_AFTER, MAX_MEMBERS, MAX_PLAYERS, isOver, label, newRoom, nextChange, openSquares, step, viewFor, type Event, type Square, type State } from './game.ts';
 import { CARDS, wordShown } from './cards.ts';
+import { predict } from './predict.ts';
 
 /** A room being played: players are known by name, and time is a number. */
 class Room {
@@ -486,6 +487,33 @@ describe('always', () => {
         expect(viewFor(s, id, now)).toEqual(viewFor(state, id, now));
       }
     });
+  });
+
+  test('the page’s guess at its next screen is what the server then sends', () => {
+    let right = 0, refused = 0;
+    for (let seed = 1; seed <= 40; seed++) chaos(seed, 100, (r) => {
+      for (const id of Object.keys(r.state.players)) {
+        const view = viewFor(r.state, id, r.now)!, sq = (seed * 7 + r.state.counter) % (r.state.size ** 2);
+        for (const clue of view.clues) {
+          const pick = { type: 'pick', clue: clue.id, square: sq } as const;
+          const out = step(r.state, { ...pick, id }, r.now);
+          expect(predict(view, pick)).toEqual(viewFor(out.state, id, r.now)!);
+          out.refused ? refused++ : right++;
+        }
+        const square = view.me.square ?? view.clues.find((c) => c.mine)?.square;
+        if (square == null) continue;
+        for (const word of ['fresh', 'two words', '', view.rows[Math.floor(square / view.size)]!]) {
+          const out = step(r.state, { type: 'clue', id, square, word }, r.now), after = viewFor(out.state, id, r.now)!;
+          const guess = predict(view, { type: 'clue', square, word });
+          if (out.refused) { expect(guess).toEqual(view); refused++; continue; }
+          const own = (v: typeof after) => v.clues.filter((c) => c.mine).map(({ id: _, knew: __, ...c }) => c);
+          // (Unless everyone else turned out to hold it: only the server knows that.)
+          if (own(after).length) { expect(own(guess)).toEqual(own(after)); expect(guess.me).toEqual(after.me); right++; }
+        }
+      }
+    });
+    expect(right).toBeGreaterThan(1_000);
+    expect(refused).toBeGreaterThan(1_000);
   });
 
   test('a refused move changes nothing, and no move alters the state it was given', () => {
