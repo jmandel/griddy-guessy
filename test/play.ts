@@ -52,7 +52,7 @@ async function guess(p: Page, word: string, square: string) {
   await clue(p, word).waitFor();
   await p.locator(`[data-square=${square}]`).click();
   await p.getByRole('button', { name: `Lock in ${square}` }).waitFor();
-  await p.clock.fastForward(450); await p.locator(`[data-square=${square}]`).click(); // tapping it again locks it in
+  await p.getByRole('button', { name: `Lock in ${square}` }).click();
   await clue(p, word).waitFor({ state: 'detached' });
 }
 /** `giver` gives a clue and `guesser` guesses it, unless it was filled in because both held the square. */
@@ -83,7 +83,7 @@ try {
   await shot(ana, '1-door'); await join_(ana, 'Ana'); await ana.waitForTimeout(300); await shot(ana, '2-alone');
   const cy = await open('Cy', { width: 360, height: 640 }, { rem: 21, dark: true }); await join_(cy, 'Cy');
   const ben = await open('Ben', { width: 1280, height: 800 }); await join_(ben, 'Ben');
-  await ana.getByText('Ben is thinking').waitFor();
+  await ana.getByText(/Here:.*Ben|Ben is thinking/).waitFor();
   // On a deployed site the squares are random: start the next grid until all three differ.
   while (process.env.URL && new Set([await mySquare(ana), await mySquare(ben), await mySquare(cy)]).size < 3) {
     const words = await cy.locator('.rows').textContent();
@@ -107,9 +107,11 @@ try {
   check(await cy.getByRole('button', { name: 'Give clue' }).isDisabled(), 'there is one clue on the table at a time, and the next can be written meanwhile');
   const cys = await mySquare(cy), elsewhere = ['A1', 'B2', 'C3'].find((sq) => sq !== first && sq !== cys)!; // nobody can vote for their own
   await cy.locator(`[data-square=${elsewhere}]`).click(); await ana.getByText(`Cy votes ${elsewhere}.`).waitFor(); check(true, 'Ana sees the votes for her clue');
+  await ana.getByText('Cy has voted').waitFor();
   for (const [p, n] of [[ana, 'phone'], [ben, 'laptop'], [cy, 'small-dark-large-text']] as const) { await p.waitForTimeout(250); await shot(p, `3-guessing-${n}`); await noSideways(p, n); }
   await cy.screenshot({ path: `${shots}3-small-full.png`, fullPage: true });
-  await cy.getByRole('button', { name: 'Remove my vote' }).click(); await ana.getByText(`Cy votes ${elsewhere}.`).waitFor({ state: 'detached' });
+  await cy.clock.fastForward(450); await cy.locator(`[data-square=${elsewhere}]`).click(); await ana.getByText(`Cy votes ${elsewhere}.`).waitFor({ state: 'detached' });
+  check(!(await ana.locator('.filled, .lost').count()), 'tapping your square again takes the vote away, and never locks it in');
   await cy.locator(`[data-square=${first}]`).click(); await cy.getByRole('button', { name: `Lock in ${first}` }).click();
   await ana.locator(`[data-square=${first}]`).getByText('sandwich').waitFor();
   check((await mySquare(ana)) !== first, 'a right guess fills the square, and Ana gets another');
@@ -117,8 +119,6 @@ try {
   await cy.getByRole('button', { name: 'Give clue' }).click(); await guess(ben, 'thunderstorm', cys!);
   await ana.getByLabel('Your clue').fill('Sandwich'); await ana.getByRole('button', { name: 'Give clue' }).click(); await ana.getByText('has already been a clue in this grid').waitFor();
   check((await ana.getByLabel('Your clue').inputValue()) === 'Sandwich', 'a clue cannot be repeated in the same grid, and what was typed stays to be changed');
-  await giveClue(ana, 'mistake'); await ana.getByRole('button', { name: 'Take it back' }).click(); await ben.getByText('Ana took back the clue').waitFor();
-  check(!(await ben.locator('.clue').count()), 'a clue can be taken back');
 
   // A reload, and nobody notices.
   const [square, before] = [(await mySquare(ana))!, await ben.locator('.people').textContent()];
@@ -152,7 +152,7 @@ try {
   await ben.getByText(/Away:.*Ana/).waitFor({ timeout: 15000 });
   check(true, 'going to the start page leaves you in the room, shown as away');
   await ana.waitForTimeout(200); await ana.screenshot({ path: `${shots}7-rooms.png`, fullPage: true });
-  await ana.getByRole('link', { name: room }).click(); await ben.getByText('Ana is thinking').waitFor();
+  await ana.getByRole('link', { name: room }).click(); await ben.getByText(/Here:.*Ana|Ana is thinking/).waitFor();
   await ana.getByRole('button', { name: 'Menu' }).click(); await ana.getByRole('link', { name: 'Go to your rooms' }).click();
   await ana.getByRole('button', { name: `Leave ${room} for good` }).click(); await ana.waitForTimeout(150); await ana.screenshot({ path: `${shots}8-leave.png`, fullPage: true });
   await ana.getByRole('button', { name: 'Leave for good', exact: true }).click();
@@ -161,7 +161,7 @@ try {
   check(!(await ben.getByText(/Away:.*Ana/).count()), 'leaving for good gives up your place and takes the room off your list');
   await ana.goBack(); await ana.getByRole('button', { name: `Join ${room}` }).waitFor(); await ana.waitForTimeout(600);
   check(!(await ben.locator('.people').textContent())!.includes('Ana'), 'the Back button does not put you back in it');
-  await ana.getByRole('button', { name: `Join ${room}` }).click(); await ben.getByText('Ana is thinking').waitFor();
+  await ana.getByRole('button', { name: `Join ${room}` }).click(); await ben.getByText(/Here:.*Ana|Ana is thinking/).waitFor();
   const tab = await ana.context().newPage(); await tab.goto(`${site}#${room}`); await tab.waitForSelector('.game');
   await tab.getByRole('button', { name: 'Menu' }).click(); await tab.getByRole('button', { name: `Leave ${room} for good` }).click(); await tab.getByRole('button', { name: 'Leave for good', exact: true }).click();
   await tab.waitForSelector('.welcome'); await ana.waitForSelector('.welcome');

@@ -1,9 +1,10 @@
 import { useEffect, useLayoutEffect, useRef, useState } from 'preact/hooks';
 import { MAX_NAME, MAX_WORD, label, whyNotClue, wordsOf, type Square, type View } from '../core/game.ts';
-import type { ToServer } from '../core/protocol.ts';
+import type { Subscribed, ToServer } from '../core/protocol.ts';
 import { Board, Tile } from './board.tsx';
 import { ClueOnTable } from './clue.tsx';
 import { LeaveForGood } from './leave.tsx';
+import { NotifySwitch } from './notify.tsx';
 import { RoomLink, ShareLink } from './share.tsx';
 import { SizeMenu } from './size.tsx';
 import type { Guessed, LinkStatus } from './link.ts';
@@ -17,15 +18,21 @@ interface Props {
   refused: string | null;
   send(m: ToServer): void;
   rename(name: string): void;
+  tell(to: Subscribed | null, endpoint?: string): void;
   leaveForGood(): void;
 }
 
-export function Game({ room, view, sending, status, refused, send, rename, leaveForGood }: Props) {
+export function Game({ room, view, sending, status, refused, send, rename, tell, leaveForGood }: Props) {
   const [menu, setMenu] = useState(false);
-  const [changing, setChanging] = useState(false);
   const { clue } = view;
   const toGuess = clue && !clue.mine && !clue.youKnew ? clue : null;
   const result = useLatestResult(view);
+  // Whoever comes back, perhaps from a notification, comes back to the game.
+  useEffect(() => {
+    const away = () => { if (document.visibilityState === 'hidden') setMenu(false); };
+    document.addEventListener('visibilitychange', away);
+    return () => document.removeEventListener('visibilitychange', away);
+  }, []);
   const [peek, setPeek] = useState<string | null>(null);
   useEffect(() => setPeek(null), [view]);
 
@@ -33,19 +40,19 @@ export function Game({ room, view, sending, status, refused, send, rename, leave
   const lockIn = (square: Square) => {
     if (sending || !toGuess) return;
     navigator.vibrate?.(15);
-    send({ type: 'guess', clue: toGuess.id, word: toGuess.word, square });
+    send({ type: 'guess', clue: toGuess.id, square });
   };
 
-  // The first tap on a square is a vote, which everyone sees. A second tap on
-  // it locks the guess in for the whole table. (Not the second half of an
-  // accidental double tap.)
+  // Tapping a square votes for it, and tapping it again takes the vote away.
+  // (But not the second half of an accidental double tap.) Only the button
+  // locks a guess in.
   const votedAt = useRef(0);
   const tapSquare = (square: Square) => {
     const solved = view.solved.find((s) => s.square === square);
     if (solved) return setPeek(`${label(view, square)} is “${solved.word}”, from ${solved.name}.`);
     if (!toGuess) return;
     if (!toGuess.picks.some((p) => p.you && p.square === square)) { votedAt.current = performance.now(); return vote(square); }
-    if (performance.now() - votedAt.current > 250) lockIn(square);
+    if (performance.now() - votedAt.current > 250) vote(null);
   };
 
   const notice = status === 'cut off' ? 'You are disconnected. Trying to reconnect…'
@@ -64,12 +71,12 @@ export function Game({ room, view, sending, status, refused, send, rename, leave
       <section class="panel">
         {notice && <p class={`news ${notice === result || notice === refused || notice === peek ? 'loud' : ''}`} role="status" key={notice}>{notice}</p>}
         {view.over ? <Over room={room} view={view} send={send} /> : <>
-          <ClueOnTable view={view} vote={vote} lockIn={lockIn} change={() => setChanging(true)} takeBack={() => send({ type: 'takeBack' })} />
-          <MyCard view={view} send={send} changing={changing} setChanging={setChanging} />
+          <ClueOnTable view={view} lockIn={lockIn} />
+          <MyCard view={view} send={send} />
         </>}
         <People room={room} view={view} />
       </section>
-      {menu && <Menu room={room} view={view} send={send} rename={rename} leaveForGood={leaveForGood} close={() => setMenu(false)} />}
+      {menu && <Menu room={room} view={view} send={send} rename={rename} tell={tell} leaveForGood={leaveForGood} close={() => setMenu(false)} />}
     </main>
   );
 }
@@ -109,7 +116,7 @@ function Grid({ view, sending, tap }: { view: View; sending: Guessed | null; tap
         return (
           <button key={`${view.round}-${sq}`} class={`square ${sq === mine ? 'yours' : ''} ${sq === voted ? 'armed' : ''} ${now ? (now.right ? 'right' : 'wrong') : ''} ${(sending || now) && placed.current === sq ? 'placed' : ''}`} data-square={name}
             tabIndex={sq === Math.min(at, view.size ** 2 - 1) ? 0 : -1} onFocus={() => setAt(sq)} onKeyDown={(e) => arrows(e, sq)} onClick={() => tap(sq)}
-            aria-label={`${name}, ${a} and ${b}${solved ? `: ${solved.word}` : missed ? `: missed, ${missed.word}` : ''}${sq === mine ? ', your square' : ''}${sq === voted ? ', your vote, press again to lock it in' : ''}`}>
+            aria-label={`${name}, ${a} and ${b}${solved ? `: ${solved.word}` : missed ? `: missed, ${missed.word}` : ''}${sq === mine ? ', your square' : ''}${sq === voted ? ', your vote, press again to take it away' : ''}`}>
             {solved ? <Tile name={name} word={solved.word} /> : missed ? <Tile missed name={name} word={missed.word} />
               : sending?.square === sq ? <Tile name={name} word={sending.word} />
               : now ? <Tile lost name={name} word={now.word} />
@@ -159,7 +166,7 @@ function useLockedIn(view: View): { square: Square; right: boolean; word: string
 }
 
 /** Your square, and the clue you are writing for it. */
-function MyCard({ view, send, changing, setChanging }: { view: View; send: Props['send']; changing: boolean; setChanging(on: boolean): void }) {
+function MyCard({ view, send }: Pick<Props, 'view' | 'send'>) {
   const [problem, setProblem] = useState<string>();
   const given = view.clue?.mine ? view.clue : null;
   const square = view.me.square ?? given?.square ?? null;
@@ -176,13 +183,12 @@ function MyCard({ view, send, changing, setChanging }: { view: View; send: Props
     before.current = { square, round: view.round, sent: false };
     if (interrupted) setLost(was.square);
     else if (hasKeyboard && view.me.square !== null) input.current?.focus({ preventScroll: true });
-    setWord(''); setChanging(false);
-  }, [square, view.round, given?.word]);
+    setWord('');
+  }, [square, view.round, given?.id]);
 
   // A clue arriving above pushes this down: keep what is being typed in sight
   // (a phone's keyboard may cover the rest).
   useLayoutEffect(() => { if (document.activeElement === input.current) input.current?.closest('.mine')?.scrollIntoView({ block: 'nearest' }); }, [view.clue?.id]);
-  useEffect(() => { if (changing && given) { setWord(given.word); input.current?.focus(); } }, [changing]);
 
   if (lost !== null) {
     const by = (view.clue?.youKnew && view.clue.square === lost ? view.clue : null) ?? view.solved.find((s) => s.square === lost);
@@ -194,28 +200,30 @@ function MyCard({ view, send, changing, setChanging }: { view: View; send: Props
     );
   }
   if (square === null) return <p class="mine">Every square has had its clue. Help guess the last one.</p>;
-  const [a, b] = wordsOf(view, square), wait = !!view.clue && !given;
-  if (given && !changing) return null; // it is on the table, with the others
+  const [a, b] = wordsOf(view, square), wait = !!view.clue;
+  if (given) return null; // it is on the table, with the others
   return (
-    <form class="mine" onSubmit={(e) => { e.preventDefault(); const why = wait ? `${view.clue!.name}’s clue has to be guessed first.` : whyNotClue(view, [...view.solved, ...view.missed], square, word); setProblem(why); if (why) return; before.current.sent = true; send({ type: 'clue', square, word }); if (given?.word === word.trim()) setChanging(false); }}>
+    <form class="mine" onSubmit={(e) => { e.preventDefault(); const why = wait ? `${view.clue!.name}’s clue has to be guessed first.` : whyNotClue(view, [...view.solved, ...view.missed], square, word); setProblem(why); if (why) return; before.current.sent = true; send({ type: 'clue', square, word }); }}>
       <h2><small>Your square</small><span><b>{label(view, square)}</b> <mark class="across">{a}</mark> and <mark class="down">{b}</mark></span></h2>
       <div class="line">
         <input ref={input} value={word} onInput={(e) => { before.current.sent = false; setProblem(undefined); setWord(e.currentTarget.value); }} maxLength={MAX_WORD} placeholder="One word" aria-label="Your clue" autocomplete="off" autocapitalize="off" enterkeyhint="send" />
-        <button class="primary" disabled={!word.trim() || wait}>{given ? 'Change clue' : 'Give clue'}</button>
+        <button class="primary" disabled={!word.trim() || wait}>Give clue</button>
       </div>
       {wait ? <p class="hint">You can give yours once {view.clue!.name}’s is guessed.</p> : problem && <p role="alert">{problem}</p>}
     </form>
   );
 }
 
-const DOING = { thinking: 'is thinking', clue: 'gave a clue', waiting: 'is guessing', away: 'is away' };
-
+/** Who is here. What they are doing only means something with a clue out. */
 function People({ room, view }: { room: string; view: View }) {
+  const { clue } = view;
   const here = view.players.filter((p) => !p.you && p.doing !== 'away'), away = view.players.filter((p) => p.doing === 'away').map((p) => p.name);
+  const doing = (p: View['players'][number]) => (p.doing === 'clue' ? 'gave the clue' : clue!.knew.includes(p.name) ? 'had the same square' : clue!.picks.some((v) => v.name === p.name) ? 'has voted' : 'is thinking');
   return (
     <div class="people">
-      {here.length > 0 ? <ul>{here.map((p) => <li key={p.id}><b>{p.name}</b> {view.over ? 'is here' : DOING[p.doing]}</li>)}</ul>
-        : <><p>Nobody else is here. Send them the link, and they can play as soon as they arrive.</p><ShareLink room={room} /></>}
+      {!here.length ? <><p>Nobody else is here. Send them the link, and they can play as soon as they arrive.</p><ShareLink room={room} /></>
+        : clue ? <ul>{here.map((p) => <li key={p.id}><b>{p.name}</b> {doing(p)}</li>)}</ul>
+        : <p>Here: <b>{here.map((p) => p.name).join(', ')}</b></p>}
       {away.length > 0 && <p>Away: {away.join(', ')}</p>}
     </div>
   );
@@ -259,7 +267,7 @@ function NewGrid({ view, send, done }: { view: View; send: Props['send']; done?(
   );
 }
 
-function Menu({ room, view, send, rename, leaveForGood, close }: Pick<Props, 'room' | 'view' | 'send' | 'rename' | 'leaveForGood'> & { close(): void }) {
+function Menu({ room, view, send, rename, tell, leaveForGood, close }: Pick<Props, 'room' | 'view' | 'send' | 'rename' | 'tell' | 'leaveForGood'> & { close(): void }) {
   const dialog = useRef<HTMLDialogElement>(null);
   const [name, setName] = useState(view.me.name);
   useEffect(() => dialog.current!.showModal(), []);
@@ -271,12 +279,13 @@ function Menu({ room, view, send, rename, leaveForGood, close }: Pick<Props, 'ro
         <form onSubmit={(e) => { e.preventDefault(); if (name.trim()) { rename(name.trim()); close(); } }}>
           <label>Your name<span class="line"><input value={name} onInput={(e) => setName(e.currentTarget.value)} maxLength={MAX_NAME} /><button disabled={!name.trim() || name.trim() === view.me.name}>Save</button></span></label>
         </form>
+        <NotifySwitch room={room} tell={tell} />
         {!view.over && <NewGrid view={view} send={send} done={close} />}
         <p><a class="strong" href={`#${room}/past`}>Past grids</a></p>
         <details>
           <summary>How to play</summary>
           <p>You hold one secret square of the grid. Give a one-word clue that fits both the row word and the column word. Don’t use the words themselves, or a clue that has already been used in this grid.</p>
-          <p>There is one clue on the table at a time, and anyone else can guess it. You can write yours meanwhile. Tap a square to vote for it, and everyone sees your name there. Talk it over. Then anyone can tap their square a second time to lock it in for the whole table. Each clue gets one guess, and a wrong one loses that square.</p>
+          <p>There is one clue on the table at a time, and anyone else can guess it. You can write yours meanwhile. A clue can’t be changed or taken back once it is given. Tap a square to vote for it, and everyone sees your name there. Talk it over. Tap it again to take your vote away. When the table agrees, anyone who has voted can press the button to lock their square in for everyone. Each clue gets one guess, and a wrong one loses that square.</p>
           <p>Someone else may hold the same square as you. Whoever gives a clue first takes it. Anyone else who had it gets a new square, and sits that clue out because they know the answer.</p>
           <p>You get a new square as soon as your clue is guessed. There are no turns: anyone can give the next clue. People can come and go at any time, and the game ends when every square has had its guess.</p>
         </details>

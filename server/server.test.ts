@@ -4,10 +4,11 @@ import { Database } from 'bun:sqlite';
 import { copyFileSync, mkdtempSync, readdirSync, rmSync, writeFileSync } from 'node:fs';
 import { tmpdir } from 'node:os';
 import { join } from 'node:path';
-import { AWAY_AFTER, newRoom, step, viewFor, type View } from '../core/game.ts';
+import { AWAY_AFTER, label, newRoom, step, viewFor, type View } from '../core/game.ts';
 import { turnsOf } from '../core/record.ts';
 import { CLOSED_IDLE, CLOSED_LEFT, VERSION, roomName, type Sent, type ToServer } from '../core/protocol.ts';
 import { TestClock } from './clock.ts';
+import { AWAY_FOR, asSubscription, webPush } from './notify.ts';
 import { serve, type Config } from './server.ts';
 import { FORMAT, noStore, sqliteStore } from './store.ts';
 
@@ -58,7 +59,7 @@ test('players in a room see each other play; other rooms are separate', async ()
   ana.clue('salty');
   const clue = await until(() => ben.view!.clue);
   expect(clue).toMatchObject({ word: 'salty', square: null });
-  ben.say({ type: 'guess', clue: clue.id, word: 'salty', square: ana.view!.clue!.square! });
+  ben.say({ type: 'guess', clue: clue.id, square: ana.view!.clue!.square! });
   await until(() => ana.view!.solved.length === 1 && ana.view!.me.square !== null);
   expect(far.view!.players.length).toBe(1);
   expect(far.view!.rows).not.toEqual(ana.view!.rows);
@@ -129,7 +130,7 @@ test('the game goes on when it cannot be saved', async () => {
 const FIELDS = {
   guesses: ['clue', 'guess', 'guesser', 'name', 'square', 'word'],
   players: ['goneSince', 'name', 'square'],
-  clue: ['by', 'id', 'knew', 'name', 'picks', 'square', 'was', 'word'],
+  clue: ['by', 'id', 'knew', 'name', 'picks', 'square', 'word'],
 };
 test('a game saved by any earlier version carries on', () => {
   const saves = new URL('./saves/', import.meta.url).pathname;
@@ -145,7 +146,7 @@ test('a game saved by any earlier version carries on', () => {
     expect(Object.keys(s).sort()).toEqual(Object.keys(newRoom(1)).sort());
     for (const [k, example] of [['guesses', s.guesses[0]], ['players', s.players.ana], ['clue', s.clue]] as const) expect({ [k]: Object.keys(example!).sort() }).toEqual({ [k]: FIELDS[k] });
     expect(viewFor(s, 'ana', 1)!.clue!.word).toBe('sunny');
-    const { refused } = step(s, { type: 'guess', id: 'ben', clue: s.clue!.id, word: 'sunny', square: s.clue!.square }, 1);
+    const { refused } = step(s, { type: 'guess', id: 'ben', clue: s.clue!.id, square: s.clue!.square }, 1);
     expect(refused).toBeUndefined();
   }
 });
@@ -172,7 +173,7 @@ test('every grid is recorded, and can be looked back at once it is finished with
   ben.say({ type: 'pick', clue: clue.id, square });
   await until(() => ana.view!.clue!.picks.length);
   clock.advance(4000);
-  ben.say({ type: 'guess', clue: clue.id, word: 'salty', square });
+  ben.say({ type: 'guess', clue: clue.id, square });
   await until(() => ana.view!.solved.length);
   expect(await get('room=den')).toEqual([]); // still being played: its record has secrets
   expect(await get('room=den&grid=1')).toBe(404);
@@ -217,6 +218,108 @@ test('a page from before an update is told to reload, and does not join', async 
   });
   const ana = new Page(s.port, 'Ana');
   expect([told, (await until(() => ana.view)).players.length]).toEqual(['reload', 1]);
+});
+
+/** Ana, Ben and Cy in a room with notifications on for all, and what was sent. */
+async function notified() {
+  const clock = new TestClock(), sent: [string, string, string][] = [], dir = mkdtempSync(join(tmpdir(), 'griddy-'));
+  const store = sqliteStore(dir);
+  let answer: 'sent' | 'gone' = 'sent';
+  const s = start({ clock, store, notify: { key: 'the key', subs: store, send: async (to, m) => { sent.push([to.endpoint.split('/').at(-1)!, m.title, m.body]); return answer; } } });
+  cleanup.push(() => rmSync(dir, { recursive: true }));
+  const page = async (name: string) => { const p = new Page(s.port, name); await until(() => p.view); return p; };
+  const ask = (p: Page, device = p.name) => p.say({ type: 'notify', to: { endpoint: `https://fcm.googleapis.com/fcm/send/${device}`, keys: { p256dh: 'p', auth: 'a' } } });
+  const settle = () => Bun.sleep(30); // messages are on their way
+  const [ana, ben, cy] = [await page('Ana'), await page('Ben'), await page('Cy')];
+  for (const p of [ana, ben, cy]) ask(p);
+  await until(() => ana.view!.players.length === 3);
+  await settle();
+  // Three different squares, so that everyone may guess.
+  for (let n = 1; new Set([ana, ben, cy].map((p) => p.view!.me.square)).size < 3; n++) { ana.say({ type: 'newGrid', round: n, size: 5 }); await until(() => [ana, ben, cy].every((p) => p.view!.round === n + 1)); }
+  return { clock, sent, store, settle, page, ask, ana, ben, cy, goneNow: () => { answer = 'gone'; } };
+}
+
+test('people looking at the room are never notified; someone away is, once it has been two minutes', async () => {
+  const { clock, sent, settle, ana, ben, cy } = await notified();
+  ben.ws.close(); await until(() => ben.closed); await settle();
+  cy.say({ type: 'looking', on: false }); await settle(); // phone put down, still connected
+  clock.advance(AWAY_FOR - 1000);
+  ana.clue('salty'); await until(() => cy.view!.clue); await settle();
+  expect(sent).toEqual([]);
+  clock.advance(1000);
+  expect(sent.toSorted()).toEqual([['Ben', 'salty', 'Ana’s clue in den. Where does it go?'], ['Cy', 'salty', 'Ana’s clue in den. Where does it go?']]);
+  clock.advance(AWAY_FOR * 5);
+  expect(sent.length).toBe(2); // once
+});
+
+test('coming back to the room, or the clue being guessed, calls it off', async () => {
+  const { clock, sent, settle, ana, ben, cy } = await notified();
+  for (const p of [ben, cy]) p.say({ type: 'looking', on: false });
+  await settle(); clock.advance(60_000);
+  ana.clue('salty'); const clue = await until(() => cy.view!.clue); await settle();
+  cy.say({ type: 'looking', on: true }); await settle();
+  cy.say({ type: 'guess', clue: clue.id, square: ana.view!.clue!.square! });
+  await until(() => ben.view!.solved.length); await settle();
+  clock.advance(AWAY_FOR * 5);
+  expect(sent).toEqual([]);
+});
+
+test('whoever gave a clue and went away hears what became of it', async () => {
+  const { clock, sent, settle, ana, ben } = await notified();
+  ana.clue('salty'); const clue = await until(() => ben.view!.clue), square = ana.view!.clue!.square!;
+  ana.ws.close(); await until(() => ana.closed); await settle(); clock.advance(AWAY_FOR * 2);
+  ben.say({ type: 'guess', clue: clue.id, square });
+  await until(() => ben.view!.solved.length); await settle();
+  expect(sent).toEqual([['Ana', '“salty” was guessed', `Ben said ${label({ size: 5 }, square)} in den. Right!`]]);
+});
+
+test('once nobody is connected what is waiting is sent, because the machine may be put to sleep', async () => {
+  const { sent, settle, ana, ben, cy } = await notified();
+  for (const p of [ben, cy]) { p.ws.close(); await until(() => p.closed); }
+  ana.clue('salty'); await until(() => ana.view!.clue); await settle();
+  expect(sent).toEqual([]);
+  ana.ws.close(); await until(() => ana.closed); await settle();
+  expect(sent.map(([to]) => to).sort()).toEqual(['Ben', 'Cy']);
+});
+
+test('on one screen, your other devices stay quiet', async () => {
+  const { clock, sent, settle, page, ask, ana, ben, cy } = await notified();
+  const phone = await page('Ben'); ask(phone, 'Bens-phone'); await settle();
+  phone.ws.close(); await until(() => phone.closed); await settle(); clock.advance(AWAY_FOR * 3);
+  const give = async (word: string) => { ana.clue(word); const clue = await until(() => cy.view!.clue); await settle(); return clue; };
+  const clue = await give('salty'); clock.advance(AWAY_FOR * 3);
+  expect(sent.filter(([to]) => to.startsWith('Ben'))).toEqual([]);
+  ben.ws.close(); await until(() => ben.closed); await settle(); clock.advance(AWAY_FOR);
+  cy.say({ type: 'guess', clue: clue.id, square: ana.view!.clue!.square! }); await until(() => ana.view!.me.square !== null); await give('briny');
+  expect(sent.filter(([to]) => to.startsWith('Ben')).map(([to, word]) => [to, word]).sort()).toEqual([['Ben', 'briny'], ['Bens-phone', 'briny']]);
+});
+
+test('turning it off, leaving for good, or a browser that has gone: nothing more is sent', async () => {
+  const { clock, sent, store, settle, ana, ben, cy, goneNow } = await notified();
+  const id = (p: Page) => p.view!.me.id, [bens, cys] = [id(ben), id(cy)];
+  ben.say({ type: 'notify', to: null, endpoint: 'https://fcm.googleapis.com/fcm/send/Ben' }); await settle();
+  expect(store.subscribers('den', bens)).toEqual([]);
+  expect(store.subscribers('den', cys).length).toBe(1);
+  goneNow(); cy.ws.close(); await until(() => cy.closed); await settle(); clock.advance(AWAY_FOR * 2);
+  ana.clue('salty'); await until(() => ben.view!.clue); await settle();
+  expect([sent.length, store.subscribers('den', cys)]).toEqual([1, []]);
+  const anas = id(ana); ana.say({ type: 'leave', token: 'token-of-Ana-0123456789' }); await until(() => ana.left);
+  expect(store.subscribers('den', anas)).toEqual([]);
+});
+
+test('notifications go to browsers’ push services and nowhere else', () => {
+  const at = (endpoint: string) => asSubscription({ endpoint, keys: { p256dh: 'p', auth: 'a' } })?.endpoint ?? null;
+  for (const ok of ['https://fcm.googleapis.com/fcm/send/x', 'https://updates.push.services.mozilla.com/wpush/v2/x', 'https://web.push.apple.com/x', 'https://wns2-by3p.notify.windows.com/w/?token=x']) expect(at(ok)).toBe(ok);
+  for (const bad of ['http://fcm.googleapis.com/x', 'https://fcm.googleapis.com.evil.example/x', 'https://evil.example/fcm.googleapis.com', 'https://127.0.0.1/x', 'https://fcm.googleapis.com:8443/x', 'https://user@169.254.169.254/x', 'file:///etc/passwd', '']) expect(at(bad)).toBeNull();
+  expect(asSubscription({ endpoint: 'https://fcm.googleapis.com/x' })).toBeNull();
+});
+
+test('a server makes its keys once, and keeps them', () => {
+  const dir = mkdtempSync(join(tmpdir(), 'griddy-')); cleanup.push(() => rmSync(dir, { recursive: true }));
+  const key = () => { const store = sqliteStore(dir); const k = webPush(store, 'https://example.org').key; store.close(); return k; };
+  const first = key();
+  expect(first).toMatch(/^[\w-]{87}$/);
+  expect(key()).toBe(first);
 });
 
 test('only known pages may connect', async () => {

@@ -11,12 +11,13 @@ export type Fact =
   | ({ type: 'dealt'; square: Square } & Who)
   /** `same`: who else held that square. */
   | ({ type: 'clue'; square: Square; word: string; same: string[] } & Who)
-  | { type: 'changed'; word: string }
   /** `square` is null when they took their vote away. */
   | ({ type: 'vote'; square: Square | null } & Who)
   | { type: 'guess'; name: string; square: Square; right: boolean }
   /** Everyone else held the square too, so it was filled in. */
   | { type: 'filled' }
+  /** A clue could be changed or taken back until January 2027. */
+  | { type: 'changed'; word: string }
   | { type: 'takenBack' };
 
 export type At<T> = T & { at: number };
@@ -39,12 +40,9 @@ export function changes(before: State, after: State): Fact[] {
     clue = null;
   }
   const now = after.clue;
-  if (clue && clue.id !== now?.id) { say({ type: 'takenBack' }); clue = null; }
   if (now && !clue) say({ type: 'clue', who: now.by, name: now.name, square: now.square, word: now.word, same: now.knew.map((id) => is[id]?.name ?? was[id]?.name ?? '') });
-  else if (now && clue && now.word !== clue.word) say({ type: 'changed', word: now.word });
   if (now) {
-    // (A changed clue starts again with no votes, which needs no saying.)
-    const old = clue && clue.word === now.word ? clue.picks : {};
+    const old = clue?.picks ?? {};
     for (const [who, square] of Object.entries(now.picks)) if (old[who] !== square) say({ type: 'vote', who, name: is[who]!.name, square });
     for (const who of Object.keys(old)) if (!(who in now.picks) && is[who]) say({ type: 'vote', who, name: is[who]!.name, square: null });
   }

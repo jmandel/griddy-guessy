@@ -1,13 +1,13 @@
 // The connection to the server: opens, notices when it has died, and comes
 // back by itself. The game's state is whatever view arrived last.
-import type { View } from '../core/game.ts';
+import type { Square, View } from '../core/game.ts';
 import { predict } from '../core/predict.ts';
 import { CLOSED_IDLE, VERSION, type Sent, type ToServer } from '../core/protocol.ts';
 
 /** 'cut off' only once it has lasted a few seconds: a blip isn't worth a word. */
 export type LinkStatus = 'fine' | 'cut off' | 'paused';
 
-export type Guessed = Extract<ToServer, { type: 'guess' }>;
+export interface Guessed { square: Square; word: string }
 
 interface Options {
   url: string;
@@ -25,7 +25,8 @@ interface Options {
   onOutdated(): void;
 }
 
-const CUT_OFF_AFTER = 4000, PING_EVERY = 10_000, SILENT_AFTER = 8000, FRESH_FOR = 5000;
+const UNTOUCHED = 10 * 60_000, CUT_OFF_AFTER = 4000, PING_EVERY = 10_000, SILENT_AFTER = 8000, FRESH_FOR = 5000;
+const TOUCHES = ['pointerdown', 'pointermove', 'keydown', 'scroll'];
 
 /** The open room's connection, by address. */
 const live = new Map<string, Link>();
@@ -91,6 +92,8 @@ export class Link {
     // A page kept for the Back button must not keep its player in the room.
     addEventListener('pagehide', this.hide);
     addEventListener('pageshow', this.wake);
+    document.addEventListener('visibilitychange', this.look);
+    for (const e of TOUCHES) addEventListener(e, this.touched, { passive: true });
     this.open();
   }
 
@@ -112,9 +115,25 @@ export class Link {
 
   private show() {
     if (!this.view) return;
-    const sending = this.moves.findLast(({ m }) => m.type === 'guess')?.m as Guessed | undefined;
-    this.o.onView(this.moves.reduce((v, { m }) => predict(v, m), this.view), sending ?? null);
+    const { clue } = this.view, guess = this.moves.map(({ m }) => m).findLast((m) => m.type === 'guess');
+    this.o.onView(this.moves.reduce((v, { m }) => predict(v, m), this.view), guess && clue?.id === guess.clue ? { square: guess.square, word: clue.word } : null);
   }
+
+  /** Once in the room: now, or when the first view comes. */
+  whenIn(f: () => void) { if (this.view) f(); else this.onceIn = f; }
+  private onceIn: (() => void) | null = null;
+
+  /** Say something that isn't a move. */
+  tell(m: Extract<ToServer, { type: 'looking' | 'notify' }>) { if (this.ws?.readyState === WebSocket.OPEN) this.ws.send(JSON.stringify(m)); }
+
+  // Is the room in front of someone? For notifications, nothing else.
+  private touchedAt = performance.now();
+  private looking = true;
+  private look = () => {
+    const now = document.visibilityState === 'visible' && performance.now() - this.touchedAt < UNTOUCHED;
+    if (now !== this.looking) this.tell({ type: 'looking', on: this.looking = now });
+  };
+  private touched = () => { this.touchedAt = performance.now(); if (!this.looking) this.look(); };
 
   rename(name: string) {
     this.name = name;
@@ -132,10 +151,17 @@ export class Link {
     removeEventListener('pointerdown', this.wake);
     removeEventListener('pagehide', this.hide);
     removeEventListener('pageshow', this.wake);
+    document.removeEventListener('visibilitychange', this.look);
+    for (const e of TOUCHES) removeEventListener(e, this.touched);
     this.ws?.close();
   }
 
-  private hello() { this.ws!.send(JSON.stringify({ type: 'hello', version: VERSION, token: this.o.token, name: this.name, size: this.o.size } satisfies ToServer)); }
+  private hello() {
+    this.ws!.send(JSON.stringify({ type: 'hello', version: VERSION, token: this.o.token, name: this.name, size: this.o.size } satisfies ToServer));
+    // (A page is taken to be looked at until it says otherwise.)
+    this.looking = true;
+    this.look();
+  }
 
   private open() {
     clearTimeout(this.retry);
@@ -158,6 +184,7 @@ export class Link {
       this.moves = this.moves.filter(({ n }) => n > m.done);
       if (m.type === 'view') {
         this.view = m.view;
+        this.onceIn?.(); this.onceIn = null;
         this.tries = 0;
         clearTimeout(this.cutOff); this.cutOff = 0;
         this.o.onStatus('fine');
@@ -183,6 +210,7 @@ export class Link {
   }
 
   private check() {
+    this.look();
     if (document.visibilityState !== 'visible' || this.ws?.readyState !== WebSocket.OPEN) return;
     this.ws.send(JSON.stringify({ type: 'ping' } satisfies ToServer));
     this.expectAnswer();

@@ -50,7 +50,7 @@ async function turn([a, b]: readonly [Player, Player], word: string) {
   const step = async (what: string, act: () => void, done: () => unknown) => { const t = performance.now(); act(); await until(what, done); slowest = Math.max(slowest, performance.now() - t); };
   const square = a.view!.me.square!, n = a.view!.solved.length;
   await step('the clue', () => a.say({ type: 'clue', square, word }), () => b.view!.clue?.word === word || b.view!.solved.length > n);
-  if (b.view!.clue) await step('the guess', () => b.say({ type: 'guess', clue: b.view!.clue!.id, word, square }), () => a.view!.solved.length > n && a.view!.me.square !== null);
+  if (b.view!.clue) await step('the guess', () => b.say({ type: 'guess', clue: b.view!.clue!.id, square }), () => a.view!.solved.length > n && a.view!.me.square !== null);
   return slowest;
 }
 const words = (v: View) => v.solved.map((s) => s.word).join(' ');
@@ -68,22 +68,25 @@ try {
   let pair = await sit(); await turn(pair, 'alpha'); await turn(pair, 'bravo');
   const rows = pair[0].view!.rows; await Bun.sleep(3000);
   check((await m.health())!.backup === 'on', 'with a bucket set the backup is on');
-  const [ana, ben] = pair, square = ana.view!.me.square!;
-  for (let i = 0; i < 80; i++) { ana.say({ type: 'clue', square, word: `busy${i}` }); await Bun.sleep(500); if ((await m.health())!.backup !== 'on') throw new Error('FAILED: it called a busy room behind'); }
-  ana.say({ type: 'takeBack' }); await until('it is taken back', () => ben.view!.clue === null); await Bun.sleep(3000);
+  const [ana, ben] = pair, free = [0, 1, 2].filter((sq) => sq !== ben.view!.me.square);
+  ana.say({ type: 'clue', square: ana.view!.me.square!, word: 'busy' }); await until('the clue', () => ben.view!.clue || ben.view!.solved.length > 2);
+  // (If Ben had the same square it is filled in, and there is nothing to vote on.)
+  for (let i = 0; i < 80; i++) { ben.say(ben.view!.clue ? { type: 'pick', clue: ben.view!.clue.id, square: free[i % 2]! } : { type: 'hello', version: VERSION, token: 'token-of-Ben-0123456789', name: `Ben${i % 2}` }); await Bun.sleep(500); if ((await m.health())!.backup !== 'on') throw new Error('FAILED: it called a busy room behind'); }
+  if (ben.view!.clue) ben.say({ type: 'guess', clue: ben.view!.clue.id, square: ana.view!.clue!.square! });
+  await until('it is guessed', () => ben.view!.solved.length === 3); await Bun.sleep(3000);
   check(true, 'and it is not called behind while people are playing without a pause');
   await m.crash(); rmSync(join(root, 'one'), { recursive: true });
   m = machine(join(root, 'two'), bucket); await m.up(); pair = await sit();
-  check(words(pair[0].view!) === 'alpha bravo' && pair[0].view!.rows.join() === rows.join(), 'the machine is lost: a new one with an empty disk carries on with the same game');
+  check(words(pair[0].view!) === 'alpha bravo busy' && pair[0].view!.rows.join() === rows.join(), 'the machine is lost: a new one with an empty disk carries on with the same game');
 
   await turn(pair, 'charlie'); await m.stop(); // at once, as in an update
   m = machine(join(root, 'three'), bucket); await m.up(); pair = await sit();
-  check(words(pair[0].view!) === 'alpha bravo charlie', 'a move made just before the server is stopped is in the backup');
+  check(words(pair[0].view!) === 'alpha bravo busy charlie', 'a move made just before the server is stopped is in the backup');
 
   await turn(pair, 'delta'); m.signal('SIGSTOP'); await Bun.sleep(8000); m.signal('SIGCONT'); // as when a machine is put to sleep
   await turn(pair, 'echo'); await Bun.sleep(4000); await m.crash();
   m = machine(join(root, 'four'), bucket); await m.up(); pair = await sit();
-  check(words(pair[0].view!) === 'alpha bravo charlie delta echo', 'a machine frozen straight after a move catches up when it wakes');
+  check(words(pair[0].view!) === 'alpha bravo busy charlie delta echo', 'a machine frozen straight after a move catches up when it wakes');
 
   await $`docker pause ${name}`.quiet();
   const slowest = Math.max(await turn(pair, 'foxtrot'), await turn(pair, 'golf'));
@@ -92,12 +95,12 @@ try {
   check(true, 'and /healthz says the backup is behind');
   await $`docker unpause ${name}`.quiet(); await bucketUp(); await turn(pair, 'hotel'); await Bun.sleep(15_000); await m.crash();
   m = machine(join(root, 'five'), bucket); await m.up(); pair = await sit();
-  check(words(pair[0].view!) === 'alpha bravo charlie delta echo foxtrot golf hotel', 'when the bucket is back, what it missed is sent');
+  check(words(pair[0].view!) === 'alpha bravo busy charlie delta echo foxtrot golf hotel', 'when the bucket is back, what it missed is sent');
 
   pair[0].say({ type: 'newGrid', round: pair[0].view!.round, size: 5 }); await until('the next grid', () => pair[0].view!.round === 2); await m.stop();
   m = machine(join(root, 'six'), bucket); await m.up();
   const [past] = await fetch(`http://127.0.0.1:${PORT}/past?room=den`).then((r) => r.json()) as any[];
-  check(past?.guessed === 8 && past.right === 8, 'past grids come back too'); await m.stop();
+  check(past?.guessed === 9 && past.right === 9, 'past grids come back too'); await m.stop();
 
   await $`docker stop -t 0 ${name}`.quiet().nothrow();
   m = machine(join(root, 'seven'), bucket);

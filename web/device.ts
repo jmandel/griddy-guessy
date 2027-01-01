@@ -27,6 +27,7 @@ export function rememberRoom(room: string) {
   toldServer(room);
 }
 export function forgetRoom(room: string) {
+  rememberNotify(room, false);
   save('rooms', myRooms().filter((r) => r !== room));
   save('left', [room, ...list('left').filter((r) => r !== room)]);
   save('untold', [room, ...untold().filter((r) => r !== room)]);
@@ -35,8 +36,14 @@ export function forgetRoom(room: string) {
 export const untold = () => list('untold');
 export const toldServer = (room: string) => save('untold', untold().filter((r) => r !== room));
 
+/** Rooms this device wants notifications about. */
+export const notifyRooms = () => list('notify');
+export const wantsNotify = (room: string) => notifyRooms().includes(room);
+export const rememberNotify = (room: string, on: boolean) => save('notify', [...(on ? [room] : []), ...notifyRooms().filter((r) => r !== room)]);
+
 /** The server: this page's own in development, else the one the site was built for. */
 declare const GAME_SERVER: string;
 const server = () => (['localhost', '127.0.0.1'].includes(location.hostname) || !GAME_SERVER ? location.origin.replace(/^http/, 'ws') : GAME_SERVER);
 export const playUrl = (room: string) => `${server()}/play?room=${encodeURIComponent(room)}`;
+export const notifyKeyUrl = () => `${server().replace(/^ws/, 'http')}/notify`;
 export const pastUrl = (room: string, grid?: number) => `${server().replace(/^ws/, 'http')}/past?room=${encodeURIComponent(room)}${grid ? `&grid=${grid}` : ''}`;

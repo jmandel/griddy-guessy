@@ -3,6 +3,7 @@
 import { newRoom, nextChange, step, viewFor, type Event, type PlayerId, type State } from '../core/game.ts';
 import { CLOSED_LEFT, type ToPage, type ToServer } from '../core/protocol.ts';
 import { realClock, type Clock } from './clock.ts';
+import type { Notifier } from './notify.ts';
 import type { Store } from './store.ts';
 
 /** One open page. */
@@ -12,11 +13,13 @@ class Room {
   state: State;
   /** A player may have the room open more than once. */
   connections = new Map<Connection, PlayerId>();
+  /** The pages someone has in front of them. */
+  looking = new Set<Connection>();
   private cancelTick = () => {};
   /** The last state saved: null for a room that is new. */
   private kept: State | null;
 
-  constructor(readonly name: string, private store: Store, private clock: Clock, seed: () => number, size?: number) {
+  constructor(readonly name: string, private store: Store, private clock: Clock, seed: () => number, private moved: (room: Room, before: State) => void, size?: number) {
     this.kept = store.load(name);
     this.state = this.kept ?? newRoom(seed(), size);
     // Nobody is connected to a room that was just loaded. Whoever was here
@@ -30,7 +33,7 @@ class Room {
     const now = this.clock.now();
     const { state, refused } = step(this.state, event, now);
     if (refused) return refused;
-    const before = this.kept;
+    const before = this.kept, was = this.state;
     this.state = state;
     // A full disk costs the save, never the game.
     try { this.store.save(this.name, before, state, now); this.kept = state; } catch (e) { console.error(`room ${this.name}: not saved`, e); }
@@ -38,6 +41,7 @@ class Room {
       const view = viewFor(state, id, now);
       if (view) c.send({ type: 'view', view });
     }
+    this.moved(this, was);
     this.sleep();
     const next = nextChange(state, now);
     // (A moment late, so the change is certainly due.)
@@ -47,13 +51,26 @@ class Room {
   sleep() { this.cancelTick(); this.cancelTick = () => {}; }
 
   has(id: PlayerId) { return [...this.connections.values()].includes(id); }
+  isLooking(id: PlayerId) { return [...this.looking].some((c) => this.connections.get(c) === id); }
 }
 
 export class Rooms {
   private rooms = new Map<string, Room>();
-  constructor(private store: Store, private clock = realClock, private seed = () => crypto.getRandomValues(new Uint32Array(1))[0]!) {}
+  /** When players last had a room in front of them, if that was lately. */
+  private looked = new Map<string, number>();
+  constructor(private store: Store, private clock = realClock, private seed = () => crypto.getRandomValues(new Uint32Array(1))[0]!, private notifier?: Notifier) {}
 
-  receive(roomName: string, c: Connection, id: PlayerId | null, m: Exclude<ToServer, { type: 'ping' }>) {
+  /** A page is, or isn't, in front of someone. */
+  look(roomName: string, c: Connection, on: boolean) {
+    const room = this.rooms.get(roomName), id = room?.connections.get(c);
+    if (!room || !id) return;
+    if (on) { room.looking.add(c); this.notifier?.looking(roomName, id); }
+    else if (room.looking.delete(c) && !room.isLooking(id)) this.looked.set(`${roomName}\n${id}`, this.clock.now());
+  }
+  private moved = (room: Room, before: State) => this.notifier?.moved(room.name, before, room.state, (id) =>
+    room.isLooking(id) ? 'now' : this.looked.get(`${room.name}\n${id}`) ?? room.state.players[id]?.goneSince ?? 0);
+
+  receive(roomName: string, c: Connection, id: PlayerId | null, m: Exclude<ToServer, { type: 'ping' | 'looking' | 'notify' }>) {
     if (m.type === 'hello') return this.join(roomName, c, id!, m.name, m.size);
     if (m.type === 'leave') return this.leave(roomName, c, id!);
     const room = this.rooms.get(roomName);
@@ -64,7 +81,7 @@ export class Rooms {
 
   private open(name: string, size?: number) {
     let room = this.rooms.get(name);
-    if (!room) this.rooms.set(name, room = new Room(name, this.store, this.clock, this.seed, size));
+    if (!room) this.rooms.set(name, room = new Room(name, this.store, this.clock, this.seed, this.moved, size));
     return room;
   }
 
@@ -80,6 +97,7 @@ export class Rooms {
   private join(name: string, c: Connection, id: PlayerId, playerName: string, size?: number) {
     const room = this.open(name, size);
     room.connections.set(c, id);
+    this.look(name, c, true); // until the page says otherwise
     const why = room.apply({ type: 'join', id, name: playerName });
     if (why) {
       room.connections.delete(c);
@@ -92,6 +110,7 @@ export class Rooms {
     const room = this.rooms.get(roomName);
     const id = room?.connections.get(c);
     if (!room || !id) return;
+    this.look(roomName, c, false);
     room.connections.delete(c);
     if (!room.has(id)) room.apply({ type: 'disconnect', id });
     this.letGo(room);

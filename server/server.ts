@@ -4,6 +4,7 @@ import { join, normalize } from 'node:path';
 import type { ServerWebSocket } from 'bun';
 import { CLOSED_IDLE, VERSION, parseToServer, roomName, type Sent, type ToPage } from '../core/protocol.ts';
 import { realClock, type Clock } from './clock.ts';
+import { Notifier, asSubscription, type Send, type Subscriptions } from './notify.ts';
 import { Rooms, type Connection } from './rooms.ts';
 import type { Store } from './store.ts';
 
@@ -23,6 +24,8 @@ export interface Config {
   clock?: Clock;
   /** How the off-machine copy is doing, for /healthz. */
   backup?: () => string;
+  /** Notifications, if this server sends them. */
+  notify?: { key: string; send: Send; subs: Subscriptions };
 }
 
 interface Data { room: string; address: string; id: string | null; connection: Connection; allowance: number; allowanceAt: number; playedAt: number; moves: number }
@@ -32,8 +35,9 @@ const PER_SECOND = 10, BURST = 40;
 /** The public id of a device's secret token. */
 const idOf = (room: string, token: string) => createHash('sha256').update(`${room}\n${token}`).digest('hex').slice(0, 16);
 
-export function serve({ port, store, origins, webDir, maxConnections = 500, maxPerAddress = 40, idleMs = 30 * 60_000, clock = realClock, seed, backup = () => 'off' }: Config) {
-  const rooms = new Rooms(store, clock, seed);
+export function serve({ port, store, origins, webDir, maxConnections = 500, maxPerAddress = 40, idleMs = 30 * 60_000, clock = realClock, seed, backup = () => 'off', notify }: Config) {
+  const notifier = notify && new Notifier(notify.subs, notify.send, clock);
+  const rooms = new Rooms(store, clock, seed, notifier);
   const open = new Set<ServerWebSocket<Data>>();
   const perAddress = new Map<string, number>();
 
@@ -59,10 +63,11 @@ export function serve({ port, store, origins, webDir, maxConnections = 500, maxP
         const data = { room, address, id: null, connection: null!, allowance: BURST, allowanceAt: now, playedAt: now, moves: 0 };
         return server.upgrade(req, { data }) ? undefined : new Response('This address is for WebSockets.', { status: 426 });
       }
+      const origin = req.headers.get('origin'), headers = origin && mayConnect(req, url) ? { 'access-control-allow-origin': origin, vary: 'origin' } : undefined;
+      if (url.pathname === '/notify') return notify ? new Response(notify.key, { headers }) : new Response('This server sends no notifications.', { status: 404, headers });
       if (url.pathname === '/past') {
         // Anyone who can name a room can join it, so they can look back at it.
         const room = roomName(url.searchParams.get('room') ?? ''), grid = Number(url.searchParams.get('grid'));
-        const origin = req.headers.get('origin'), headers = origin && mayConnect(req, url) ? { 'access-control-allow-origin': origin, vary: 'origin' } : undefined;
         const found = grid ? store.record(room, grid) : store.past(room);
         return found ? Response.json(found, { headers }) : new Response('No such grid.', { status: 404, headers });
       }
@@ -92,6 +97,14 @@ export function serve({ port, store, origins, webDir, maxConnections = 500, maxP
         const m = parseToServer(String(raw));
         if (!m) return;
         if (m.type === 'ping') return d.connection.send({ type: 'pong' });
+        if (m.type === 'looking') return rooms.look(d.room, d.connection, m.on);
+        if (m.type === 'notify') {
+          if (!notify || !d.id) return;
+          const to = asSubscription(m.to);
+          if (to) notify.subs.subscribe(d.room, d.id, to);
+          else if (m.endpoint) notify.subs.unsubscribe(d.room, d.id, m.endpoint);
+          return;
+        }
         if (m.type === 'hello' && m.version !== VERSION) return d.connection.send({ type: 'reload' });
         d.playedAt = now;
         if (m.type === 'hello' || m.type === 'leave') {
@@ -99,6 +112,7 @@ export function serve({ port, store, origins, webDir, maxConnections = 500, maxP
           if (d.id && d.id !== id) return ws.close(1008, 'One player per connection.');
           d.id = id;
         } else d.moves++;
+        if (m.type === 'leave') notify?.subs.unsubscribe(d.room, d.id!);
         rooms.receive(d.room, d.connection, d.id, m);
       },
       close(ws) {
@@ -106,6 +120,7 @@ export function serve({ port, store, origins, webDir, maxConnections = 500, maxP
         const left = (perAddress.get(ws.data.address) ?? 1) - 1;
         if (left) perAddress.set(ws.data.address, left); else perAddress.delete(ws.data.address);
         rooms.closed(ws.data.room, ws.data.connection);
+        if (!open.size) notifier?.hurry();
       },
     },
   });

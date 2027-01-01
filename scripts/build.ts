@@ -21,5 +21,5 @@ html = inline(html, '<link rel="stylesheet" href="style.css">', `<style>${css}</
 html = inline(html, '<script type="module" src="main.js"></script>', `<script type="module">${js}</script>`);
 writeFileSync('dist/index.html', html);
 rmSync('dist/main.js');
-for (const f of ['icon.svg', 'archivo.woff2', 'font-cache.js']) cpSync(`web/${f}`, `dist/${f}`);
+for (const f of ['icon.svg', 'icon-192.png', 'icon-512.png', 'badge.png', 'manifest.webmanifest', 'archivo.woff2', 'worker.js']) cpSync(`web/${f}`, `dist/${f}`);
 console.log(`dist/index.html ${(html.length / 1024).toFixed(0)} KB, ${(Bun.gzipSync(html).length / 1024).toFixed(0)} KB compressed`);

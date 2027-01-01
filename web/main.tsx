@@ -8,6 +8,7 @@ import { Board, Tile } from './board.tsx';
 import { Game } from './game.tsx';
 import { LeaveForGood } from './leave.tsx';
 import { Link, connectEarly, leaveForGood, type Guessed, type LinkStatus } from './link.ts';
+import { renewNotify } from './notify.tsx';
 import { PastGrids, Review } from './past.tsx';
 import { RoomLink } from './share.tsx';
 import { SizeMenu } from './size.tsx';
@@ -122,10 +123,11 @@ function Room({ room, name, size, rename }: { room: string; name: string; size?:
       },
       onLeft: () => { forgetRoom(room); toldServer(room); location.replace('#'); },
     });
+    void renewNotify(room, (to) => l.whenIn(() => l.tell({ type: 'notify', to })));
     return () => { l.close(); document.title = 'Griddy Guessy'; };
   }, [room]);
   if (!view) return <main class="arriving"><p class={refused ? '' : 'patient'}>{refused?.why ?? (status === 'cut off' ? `Still trying to reach ${room}…` : `Opening ${room}…`)}</p>{(refused || status === 'cut off') && <a href="#">Back to the start page</a>}</main>;
-  return <Game room={room} view={view} sending={sending} status={status} refused={refused?.why ?? null} send={(m) => { setRefused(null); link.current!.send(m); }} rename={(n) => { rename(n); link.current!.rename(n); }} leaveForGood={() => { leaveRoom(room); location.replace('#'); }} />;
+  return <Game room={room} view={view} sending={sending} status={status} refused={refused?.why ?? null} send={(m) => { setRefused(null); link.current!.send(m); }} rename={(n) => { rename(n); link.current!.rename(n); }} tell={(to, endpoint) => link.current!.tell({ type: 'notify', to, ...(endpoint ? { endpoint } : {}) })} leaveForGood={() => { leaveRoom(room); location.replace('#'); }} />;
 }
 
 render(<App />, document.getElementById('app')!);
@@ -134,4 +136,4 @@ addEventListener('online', tellServer);
 
 // (An empty touch listener is what makes iPhones show pressed buttons at once.)
 document.addEventListener('touchstart', () => {}, { passive: true });
-void navigator.serviceWorker?.register('font-cache.js').catch(() => {});
+void navigator.serviceWorker?.register('worker.js').catch(() => {});

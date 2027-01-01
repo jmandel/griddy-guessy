@@ -5,7 +5,7 @@ import { SIZES, type Square, type View } from './game.ts';
 
 /** Raise this when the messages or the view change. A page from before then
  *  is told to fetch itself again. */
-export const VERSION = 2;
+export const VERSION = 3;
 
 export type ToServer =
   /** `token` is this device's secret: it is how the same player comes back.
@@ -14,20 +14,27 @@ export type ToServer =
   /** Give up this player's place in the room. Needs no hello first. */
   | { type: 'leave'; token: string }
   | { type: 'clue'; square: Square; word: string }
-  | { type: 'takeBack' }
   | { type: 'pick'; clue: number; square: Square | null }
-  | { type: 'guess'; clue: number; word: string; square: Square }
+  | { type: 'guess'; clue: number; square: Square }
   | { type: 'newGrid'; round: number; size: number }
+  /** Whether someone has the room in front of them on this page. */
+  | { type: 'looking'; on: boolean }
+  /** Where to send this device notifications about the room, or (null) that
+   *  it no longer wants them. */
+  | { type: 'notify'; to: Subscribed | null; endpoint?: string }
   /** Is the connection alive? Answered with a pong. */
   | { type: 'ping' };
+
+/** A browser's address for notifications, as it gives it. */
+export interface Subscribed { endpoint: string; keys: { p256dh: string; auth: string } }
 
 export type ToPage = { type: 'view'; view: View } | { type: 'refused'; why: string } | { type: 'pong' }
   /** This page is out of date. */
   | { type: 'reload' }
   /** This player's place is given up. Said before closing, which can take seconds. */
   | { type: 'left' };
-/** Everything sent to a page says how many of its moves (any message but hello
- *  and ping) had been dealt with, so it knows which are still on their way. */
+/** Everything sent to a page says how many of its moves (any message but hello,
+ *  ping, looking and notify) had been dealt with, so it knows which are still on their way. */
 export type Sent = ToPage & { done: number };
 
 /** The server closed an idle connection: come back when someone is there. */
@@ -49,10 +56,13 @@ export function parseToServer(text: string): ToServer | null {
   switch (m?.type) {
     case 'hello': return str(m.token, 64) && m.token.length >= 16 && str(m.name, 200) ? { type: 'hello', version: int(m.version) ? m.version : 0, token: m.token, name: m.name, ...(SIZES.includes(m.size) ? { size: m.size } : {}) } : null;
     case 'leave': return str(m.token, 64) && m.token.length >= 16 ? { type: 'leave', token: m.token } : null;
-    case 'ping': case 'takeBack': return { type: m.type };
+    case 'ping': return { type: 'ping' };
     case 'clue': return int(m.square) && str(m.word, 200) ? { type: 'clue', square: m.square, word: m.word } : null;
+    case 'looking': return { type: 'looking', on: m.on === true };
+    // (What `to` holds is checked where it is used.)
+    case 'notify': return { type: 'notify', to: m.to ?? null, ...(str(m.endpoint, 1000) ? { endpoint: m.endpoint } : {}) };
     case 'pick': return int(m.clue) && (m.square === null || int(m.square)) ? { type: 'pick', clue: m.clue, square: m.square } : null;
-    case 'guess': return int(m.clue) && str(m.word, 200) && int(m.square) ? { type: 'guess', clue: m.clue, word: m.word, square: m.square } : null;
+    case 'guess': return int(m.clue) && int(m.square) ? { type: 'guess', clue: m.clue, square: m.square } : null;
     case 'newGrid': return int(m.round) && int(m.size) ? { type: 'newGrid', round: m.round, size: m.size } : null;
     default: return null;
   }

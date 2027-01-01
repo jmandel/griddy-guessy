@@ -13,15 +13,14 @@ export function predict(view: View, m: ToServer): View {
     return { ...view, clue: { ...clue, picks } };
   }
   if (m.type === 'clue') {
-    const word = tidy(m.word, MAX_WORD), square = clue?.mine ? clue.square : clue ? null : view.me.square;
-    if (square === null || m.square !== square || whyNotClue(view, [...view.solved, ...view.missed], square, word) || clue?.word === word) return view;
-    if (clue) return { ...view, clue: { ...clue, word, was: clue.word, picks: [] } };
+    const word = tidy(m.word, MAX_WORD), { square } = view.me;
+    if (clue || square === null || m.square !== square || whyNotClue(view, [...view.solved, ...view.missed], square, word)) return view;
     return {
       ...view,
       me: { ...view.me, square: null },
       players: view.players.map((p) => (p.you ? { ...p, doing: 'clue' } : p)),
       // (The id is the server's to give; nobody guesses their own clue.)
-      clue: { id: -1, name: view.me.name, word, was: null, mine: true, youKnew: false, knew: [], square, picks: [] },
+      clue: { id: -1, name: view.me.name, word, mine: true, youKnew: false, knew: [], square, picks: [] },
     };
   }
   return view;

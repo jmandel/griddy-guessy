@@ -155,7 +155,6 @@ button.square:active { transform: none; background: color-mix(in srgb, var(--ink
 .clue small { font-size: .95rem; color: var(--quiet); }
 .clue b { font-size: min(var(--size), calc(96cqw / var(--w))); font-weight: 800; line-height: 1; letter-spacing: -.025em; white-space: nowrap; padding-bottom: .06em; }
 .clue p { color: var(--quiet); margin-top: .25rem; }
-.links { display: flex; flex-wrap: wrap; gap: 0 1rem; } .links .quiet { min-height: 2.2rem; padding: 0; color: var(--ink); } .links span { align-self: center; }
 .voted { display: grid; gap: .6rem; animation: appear 200ms ease-out; } .voted .line { align-items: center; gap: .8rem; }
 .hint { color: var(--quiet); }
 @keyframes arrive { from { opacity: 0; scale: .8; translate: 0 -1.2rem; } }
@@ -179,6 +178,13 @@ dialog::backdrop { background: #0a0e28a6; }
 .exits { display: grid; gap: .3rem; padding-top: 1rem; } .exits p { margin: 0; color: var(--quiet); } .exits a { display: block; color: var(--ink); font-weight: 600; padding: .3rem 0; }
 .exits .quiet { margin-left: -.4rem; }
 .leaving { display: grid; gap: .7rem; flex-basis: 100%; padding: .4rem 0 .6rem; } .leaving p { color: var(--ink); }
+/* A switch: off is an empty outline, on is filled and to the right. */
+.switch { display: flex; justify-content: space-between; align-items: center; gap: 1rem; min-height: 2.75rem; font-weight: 600; cursor: pointer; }
+.menu .switch { color: var(--ink); font-size: 1rem; }
+.switch input { flex: none; appearance: none; width: 3rem; height: 1.75rem; min-height: 0; margin: 0; padding: 0; border: 2px solid var(--quiet); border-radius: 1rem; cursor: pointer; position: relative; transition: background var(--quick); }
+.switch input::after { content: ''; position: absolute; inset: .2rem auto .2rem .2rem; aspect-ratio: 1; border-radius: 50%; background: var(--quiet); transition: translate var(--quick); }
+.switch input:checked { background: var(--ink); border-color: var(--ink); } .switch input:checked::after { background: var(--paper); translate: 1.25rem 0; }
+.switch input:focus { box-shadow: none; } .switch input:focus-visible { outline: 2px solid var(--ink); outline-offset: 2px; }
 summary { cursor: pointer; font-weight: 600; min-height: 2.75rem; padding: .6rem 0; }
 
 /* ---- looking back ---- */

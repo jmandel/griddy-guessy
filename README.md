@@ -8,14 +8,20 @@ A room is a link. Anyone who opens it is playing. You can belong to many rooms: 
 
 - Everyone holds a random square that has had no clue yet. Two people may hold the same one without knowing.
 - The first to give a clue takes the square. Anyone else who held it is told, gets another square, and sits that clue out, because they know the answer. If everyone else held it, the square is filled in.
-- There is one clue on the table at a time, for everyone to think about. The others can write theirs meanwhile. Whoever gave it can change it or take it back. A word that has been guessed can't be a clue again in the same grid.
-- Anyone but the giver can vote for a square by tapping it, and everyone sees whose votes are where. Tapping your square again locks it in for the whole table: nobody else has to do anything. Every clue gets one guess. A right guess fills the square. A wrong guess uses it up, and the end shows where it belonged.
+- There is one clue on the table at a time, for everyone to think about. The others can write theirs meanwhile. Once given, a clue can't be changed or taken back. A word that has been guessed can't be a clue again in the same grid.
+- Anyone but the giver can vote for a square by tapping it, and everyone sees whose votes are where. Tapping it again takes the vote away. Anyone who has voted can press the button that locks their square in for the whole table: nobody else has to do anything. Every clue gets one guess. A right guess fills the square. A wrong guess uses it up, and the end shows where it belonged.
 - There are no turns: anyone can give the next clue. The game is over when every square has had its guess.
 - The word cards are two-sided, with two words on each side. They stay in their places for four grids: as laid, turned upside down, flipped over, and turned again. Then new cards are dealt. The box of 50 gives twenty 5 by 5 grids with no word repeated.
 - A player who disconnects or goes to another room shows as away after 5 seconds, and keeps their square, clue and votes until they leave for good (or stay away for 30 days). Nobody's absence holds up the others.
 - The game can't get stuck. While two people are here, one of them always has a move, and every clue or guess brings the end nearer. `core/game.test.ts` checks both over random games.
 
 Every grid is recorded. *Past grids* in the menu lists the finished ones, and any of them can be gone through clue by clue, guessing for yourself before seeing what the group did. Anyone with the room's link can see its past grids; the one being played is not listed, because its record has everyone's secrets.
+
+## Notifications
+
+Off until someone turns them on for a room, in its menu, on each device they want them on. They then hear when there is a clue to guess, or when theirs has been guessed, but only if they are away: nobody is told about a room they have had on a screen, on any device, in the last two minutes. A screen nobody has touched for ten minutes doesn't count. If they come back, or the clue is guessed first, nothing is sent. When nobody at all is connected, whatever is waiting is sent at once, because the server may be about to sleep.
+
+This is standard Web Push, sent by the server itself, so there is no account to set up anywhere. The server makes its own keys the first time and keeps them with the games. `NOTIFY=off` turns the whole thing off, and `NOTIFY_CONTACT` (a `mailto:` or `https:` address) tells the browsers' push services whom to ask about it.
 
 ## How it is built
 

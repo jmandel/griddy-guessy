@@ -5,14 +5,17 @@ import { mkdirSync, readFileSync, readdirSync, renameSync } from 'node:fs';
 import { join } from 'node:path';
 import { isOver, type State } from '../core/game.ts';
 import { changes, factsSoFar, resultOf, type At, type Fact, type GridRecord, type PastGrid } from '../core/record.ts';
+import type { Subscription, Subscriptions } from './notify.ts';
 
 /** Raise this when `State` changes, and add the step from the one before.
  *  People are in the middle of these games: an update must not cost them one.
  *  (server/saves has a game saved by each version, which a test loads.) */
-export const FORMAT = 3;
+export const FORMAT = 4;
 const UPGRADES: Record<number, (s: any) => any> = {
   // Several clues could be out at once. The first stays on the table.
   2: ({ clues, ...s }) => ({ ...s, clue: clues[0] ?? null, guesses: s.guesses.map((g: any) => ({ guesser: null, ...g })) }),
+  // A clue could be changed, and said what it was before.
+  3: ({ clue, ...s }) => { if (clue) delete clue.was; return { ...s, clue }; },
 };
 
 /** A saved game as this version has it, or null if it can't be. */
@@ -39,11 +42,13 @@ const SCHEMA = `
     size INTEGER NOT NULL, rows TEXT NOT NULL, cols TEXT NOT NULL, result TEXT);
   CREATE INDEX IF NOT EXISTS grids_of_room ON grids (room, id);
   CREATE TABLE IF NOT EXISTS facts (grid INTEGER NOT NULL REFERENCES grids (id), n INTEGER NOT NULL, at INTEGER NOT NULL, fact TEXT NOT NULL, PRIMARY KEY (grid, n)) WITHOUT ROWID;
+  CREATE TABLE IF NOT EXISTS subscriptions (room TEXT NOT NULL, endpoint TEXT NOT NULL, player TEXT NOT NULL, keys TEXT NOT NULL, made INTEGER NOT NULL, PRIMARY KEY (room, endpoint)) WITHOUT ROWID;
+  CREATE TABLE IF NOT EXISTS settings (name TEXT PRIMARY KEY, value TEXT NOT NULL);
 `;
 
 export const databaseFile = (dir: string) => join(dir, 'griddy.sqlite');
 
-export function sqliteStore(dir: string): Store & { close(): void; forgetRooms(olderThan: number): void } {
+export function sqliteStore(dir: string): Store & Subscriptions & { close(): void; forgetRooms(olderThan: number): void } {
   mkdirSync(dir, { recursive: true });
   const db = new Database(databaseFile(dir), { create: true, strict: true });
   db.exec('PRAGMA journal_mode = WAL; PRAGMA synchronous = NORMAL; PRAGMA busy_timeout = 5000;');
@@ -96,7 +101,26 @@ export function sqliteStore(dir: string): Store & { close(): void; forgetRooms(o
     past: (room: string) => q.past.all(room).map(read).filter((g) => g.guessed > 0),
     record(room: string, grid: number) { const g = q.one.get(room, grid); return g ? { ...read(g), facts: factsOf(grid) } : null; },
     /** Rooms nobody has played in for long start afresh. Their records stay. */
-    forgetRooms(olderThan: number) { db.query('DELETE FROM rooms WHERE saved < ?').run(olderThan); },
+    forgetRooms(olderThan: number) {
+      db.query('DELETE FROM rooms WHERE saved < ?').run(olderThan);
+      db.exec('DELETE FROM subscriptions WHERE room NOT IN (SELECT name FROM rooms)');
+    },
+    subscribe(room: string, player: string, { endpoint, keys }: Subscription) {
+      db.query('INSERT OR REPLACE INTO subscriptions VALUES (?, ?, ?, ?, ?)').run(room, endpoint, player, JSON.stringify(keys), Date.now());
+      // (More devices than anyone has: old ones nobody turned off.)
+      db.query('DELETE FROM subscriptions WHERE room = ?1 AND player = ?2 AND endpoint NOT IN (SELECT endpoint FROM subscriptions WHERE room = ?1 AND player = ?2 ORDER BY made DESC LIMIT 8)').run(room, player);
+    },
+    unsubscribe(room: string, player: string, endpoint?: string) {
+      db.query('DELETE FROM subscriptions WHERE room = ?1 AND player = ?2 AND (?3 IS NULL OR endpoint = ?3)').run(room, player, endpoint ?? null);
+    },
+    gone(endpoint: string) { db.query('DELETE FROM subscriptions WHERE endpoint = ?').run(endpoint); },
+    subscribers: (room: string, player: string): Subscription[] =>
+      db.query<{ endpoint: string; keys: string }, [string, string]>('SELECT endpoint, keys FROM subscriptions WHERE room = ? AND player = ?').all(room, player).map(({ endpoint, keys }) => ({ endpoint, keys: JSON.parse(keys) })),
+    keep(name: string, make: () => string) {
+      const kept = db.query<{ value: string }, [string]>('SELECT value FROM settings WHERE name = ?'), had = kept.get(name);
+      if (!had) db.query('INSERT INTO settings VALUES (?, ?)').run(name, make());
+      return (had ?? kept.get(name))!.value;
+    },
     close() { db.close(); },
   };
   importFiles(dir, (room, format, state) => q.keep.run(room, format, state, Date.now()));
