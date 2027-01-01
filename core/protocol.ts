@@ -16,7 +16,9 @@ export type ToServer =
   /** Is the connection alive? Answered with a pong. */
   | { type: 'ping' };
 
-export type ToPage = { type: 'view'; view: View } | { type: 'refused'; why: string } | { type: 'pong' };
+export type ToPage = { type: 'view'; view: View } | { type: 'refused'; why: string } | { type: 'pong' }
+  /** This player's place is given up. Said before closing, which can take seconds. */
+  | { type: 'left' };
 /** Everything sent to a page says how many of its moves (any message but hello
  *  and ping) had been dealt with, so it knows which are still on their way. */
 export type Sent = ToPage & { done: number };

@@ -7,7 +7,8 @@
     "build": "bun scripts/build.ts",
     "test": "bun test core server",
     "check": "tsc --noEmit",
-    "play": "bun test/play.ts"
+    "play": "bun test/play.ts",
+    "speed": "bun run build && bun test/speed.ts"
   },
   "dependencies": {
     "preact": "^11.3.0"

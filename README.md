@@ -29,7 +29,7 @@ bun run test     # the rules, and the server over real WebSockets
 bun run play     # a whole game with three players in real browsers; screenshots in test/shots
 ```
 
-`bun run play` needs Chromium (`CHROMIUM=/path`), and plays on a deployed site with `URL=https://…/`.
+`bun run speed` times everything a player does, from the tap to the frame that shows it. Both need Chromium (`CHROMIUM=/path`), and both run on a deployed site with `URL=https://…/`. `DELAY=60` adds 60 ms each way, like a phone network.
 
 ## Deploying
 

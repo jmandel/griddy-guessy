@@ -25,6 +25,7 @@ class Page {
   view: View | null = null;
   refused: string[] = [];
   done = 0;
+  left = false;
   closed: number | null = null;
   ws: WebSocket;
   constructor(port: number, readonly name: string, room = 'den', token = `token-of-${name}-0123456789`, origin = ORIGIN, size?: number) {
@@ -33,6 +34,7 @@ class Page {
     this.ws.onmessage = ({ data }) => {
       const m: Sent = JSON.parse(data);
       this.done = m.done;
+      if (m.type === 'left') this.left = true;
       if (m.type === 'view') this.view = m.view;
       if (m.type === 'refused') this.refused.push(m.why);
     };
@@ -129,7 +131,8 @@ test('leaving for good is seen by the others at once, and can be done without jo
   const tab = new Page(s.port, 'Ana');
   await until(() => tab.view);
   ana.say({ type: 'leave', token: 'token-of-Ana-0123456789' });
-  await until(() => ana.closed === CLOSED_LEFT && tab.closed === CLOSED_LEFT); // every tab of theirs
+  await until(() => ana.left && tab.left); // every tab of theirs is told…
+  await until(() => ana.closed === CLOSED_LEFT && tab.closed === CLOSED_LEFT); // …and closed
   await until(() => ben.view!.players.length === 1);
   const cy = new Page(s.port, 'Cy');
   await until(() => ben.view!.players.length === 2);

@@ -189,6 +189,7 @@ summary { cursor: pointer; font-weight: 600; min-height: 2.75rem; padding: .6rem
 
 /* ---- start page ---- */
 .welcome, .arriving { display: grid; gap: 1.6rem; max-width: 25rem; margin: 0 auto; padding: 1.6rem 1rem 2.5rem; }
+.patient { animation: appear 200ms 500ms ease-out backwards; } /* A room usually opens before this is needed. */
 .welcome h1 { font-size: clamp(2.7rem, 13vw, 3.5rem); line-height: .88; font-weight: 800; font-stretch: 70%; letter-spacing: -.03em; }
 .welcome form { display: grid; gap: 1.2rem; }
 .welcome label { display: grid; color: var(--quiet); font-size: .95rem; } .welcome input { color: var(--ink); }

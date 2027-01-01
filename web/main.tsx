@@ -3,7 +3,7 @@ import { useEffect, useReducer, useRef, useState } from 'preact/hooks';
 import { roomName } from '../core/protocol.ts';
 import type { View } from '../core/game.ts';
 import { CARDS } from '../core/cards.ts';
-import { myName, forgetRoom, hasLeft, myRooms, playUrl, rememberName, rememberRoom, token } from './device.ts';
+import { forgetRoom, hasLeft, myName, myRooms, playUrl, rememberName, rememberRoom, token, toldServer, untold } from './device.ts';
 import { Board, Tile } from './board.tsx';
 import { Game } from './game.tsx';
 import { LeaveForGood } from './leave.tsx';
@@ -65,7 +65,11 @@ function Welcome({ room, name, enter }: { room: string; name: string; enter(room
   );
 }
 
-const leaveRoom = async (room: string) => { await leaveForGood(playUrl(room), token); forgetRoom(room); };
+/** Out at once. The server hears of it in the background, or next time. */
+function leaveRoom(room: string) { forgetRoom(room); tellServer(); }
+function tellServer() {
+  for (const room of untold()) void leaveForGood(playUrl(room), token).then((told) => { if (told && hasLeft(room)) toldServer(room); });
+}
 
 function Rooms() {
   const [rooms, setRooms] = useState(myRooms);
@@ -74,7 +78,7 @@ function Rooms() {
     <nav>
       <h2>Your rooms</h2>
       <p>You keep your place in each of these until you leave it for good.</p>
-      <ul>{rooms.map((r) => <li key={r}><a href={`#${r}`}>{r}</a><LeaveForGood room={r} leave={async () => { await leaveRoom(r); setRooms(myRooms()); }} /></li>)}</ul>
+      <ul>{rooms.map((r) => <li key={r}><a href={`#${r}`} onPointerDown={() => connectEarly(playUrl(r))} onPointerEnter={() => connectEarly(playUrl(r))} onFocus={() => connectEarly(playUrl(r))}>{r}</a><LeaveForGood room={r} leave={() => { leaveRoom(r); setRooms(myRooms()); }} /></li>)}</ul>
     </nav>
   );
 }
@@ -107,15 +111,17 @@ function Room({ room, name, size, rename }: { room: string; name: string; size?:
       onView: (v, s) => { setView(v); setSending(s); setRefused(null); },
       onRefused: (why) => setRefused({ why, n: ++n }),
       onStatus: setStatus,
-      onLeft: () => { forgetRoom(room); location.replace('#'); },
+      onLeft: () => { forgetRoom(room); toldServer(room); location.replace('#'); },
     });
     return () => { l.close(); document.title = 'Griddy Guessy'; };
   }, [room]);
-  if (!view) return <main class="arriving"><p>{refused?.why ?? (status === 'cut off' ? `Still trying to reach ${room}…` : `Opening ${room}…`)}</p>{(refused || status === 'cut off') && <a href="#">Back to the start page</a>}</main>;
-  return <Game room={room} view={view} sending={sending} status={status} refused={refused?.why ?? null} send={(m) => { setRefused(null); link.current!.send(m); }} rename={(n) => { rename(n); link.current!.rename(n); }} leaveForGood={() => leaveRoom(room)} />;
+  if (!view) return <main class="arriving"><p class={refused ? '' : 'patient'}>{refused?.why ?? (status === 'cut off' ? `Still trying to reach ${room}…` : `Opening ${room}…`)}</p>{(refused || status === 'cut off') && <a href="#">Back to the start page</a>}</main>;
+  return <Game room={room} view={view} sending={sending} status={status} refused={refused?.why ?? null} send={(m) => { setRefused(null); link.current!.send(m); }} rename={(n) => { rename(n); link.current!.rename(n); }} leaveForGood={() => { leaveRoom(room); location.replace('#'); }} />;
 }
 
 render(<App />, document.getElementById('app')!);
+tellServer();
+addEventListener('online', tellServer);
 
 // (An empty touch listener is what makes iPhones show pressed buttons at once.)
 document.addEventListener('touchstart', () => {}, { passive: true });

@@ -24,11 +24,16 @@ export const hasLeft = (room: string) => list('left').includes(room);
 export function rememberRoom(room: string) {
   save('rooms', [room, ...myRooms().filter((r) => r !== room)]);
   save('left', list('left').filter((r) => r !== room));
+  toldServer(room);
 }
 export function forgetRoom(room: string) {
   save('rooms', myRooms().filter((r) => r !== room));
   save('left', [room, ...list('left').filter((r) => r !== room)]);
+  save('untold', [room, ...untold().filter((r) => r !== room)]);
 }
+/** Rooms left for good that the server hasn't heard about yet. */
+export const untold = () => list('untold');
+export const toldServer = (room: string) => save('untold', untold().filter((r) => r !== room));
 
 /** The server: this page's own in development, else the one the site was built for. */
 declare const GAME_SERVER: string;

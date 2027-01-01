@@ -16,7 +16,7 @@ interface Props {
   refused: string | null;
   send(m: ToServer): void;
   rename(name: string): void;
-  leaveForGood(): Promise<void>;
+  leaveForGood(): void;
 }
 
 export function Game({ room, view, sending, status, refused, send, rename, leaveForGood }: Props) {
