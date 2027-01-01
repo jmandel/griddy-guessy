@@ -1,5 +1,5 @@
 import { describe, expect, test } from 'bun:test';
-import { AWAY_AFTER, LEFT_AFTER, MAX_PLAYERS, isOver, label, newRoom, nextChange, openSquares, step, viewFor, type Event, type Square, type State } from './game.ts';
+import { AWAY_AFTER, FORGOTTEN_AFTER, MAX_MEMBERS, MAX_PLAYERS, isOver, label, newRoom, nextChange, openSquares, step, viewFor, type Event, type Square, type State } from './game.ts';
 import { CARDS, wordShown } from './cards.ts';
 
 /** A room being played: players are known by name, and time is a number. */
@@ -245,20 +245,46 @@ describe('leaving', () => {
     const [square, before] = [r.holds('Ana'), r.see('Ben')];
     r.drop('Ana').wait(AWAY_AFTER - 1);
     expect(r.see('Ben')).toEqual(before);
-    r.join('Ana').wait(LEFT_AFTER * 2);
+    r.join('Ana').wait(FORGOTTEN_AFTER * 2);
     expect(r.holds('Ana')).toBe(square);
     expect(r.see('Ben').players[0]!.doing).toBe('thinking');
   });
 
-  test('a longer one shows as away, and after a minute they have left', () => {
-    const r = new Room().join('Ana', 'Ben');
-    const square = r.holds('Ana');
-    r.drop('Ana').wait(LEFT_AFTER - 1);
-    expect(r.see('Ben').players[0]!.doing).toBe('away');
-    expect(r.join('Ana').holds('Ana')).toBe(square);
-    r.drop('Ana').wait(LEFT_AFTER);
+  test('someone away keeps their place, and comes back to the same square and clue', () => {
+    const r = new Room().join('Ana', 'Ben', 'Cy').give(4, 'Ana').give(5, 'Ben').give(6, 'Cy').clue('Cy', 'salty');
+    r.drop('Ana').drop('Cy').wait(AWAY_AFTER);
+    expect(r.see('Ben').players.map((p) => p.doing)).toEqual(['away', 'thinking', 'away']);
+    r.wait(FORGOTTEN_AFTER / 2).join('Ana', 'Cy');
+    expect(r.holds('Ana')).toBe(4);
+    expect(r.see('Cy').clues[0]).toMatchObject({ mine: true, word: 'salty' });
+  });
+
+  test('someone away whose square was taken holds another when they come back', () => {
+    const r = new Room().join('Ana', 'Ben', 'Cy').give(4, 'Ana', 'Ben').give(6, 'Cy').drop('Ana').wait(AWAY_AFTER).clue('Ben').guess('Cy', 'Ben').join('Ana');
+    expect(openSquares(r.state)).toContain(r.holds('Ana')!);
+  });
+
+  test('leaving for good is different: they give up their place at once', () => {
+    const r = new Room().join('Ana', 'Ben').leave('Ana');
     expect(r.see('Ben').players.map((p) => p.name)).toEqual(['Ben']);
-    expect(r.headlines.at(-1)).toBe('Ana left.');
+    expect(r.headlines.at(-1)).toBe('Ana left for good.');
+    expect(r.see('Ana')).toBeNull();
+  });
+
+  test('a room does not fill up with people who are away', () => {
+    const r = new Room();
+    for (let i = 0; i < 100; i++) { r.join(`P${i}`); expect(r.refused).toBeUndefined(); r.wait(1000).drop(`P${i}`).wait(AWAY_AFTER); }
+    expect(Object.keys(r.state.players).length).toBe(MAX_MEMBERS);
+    expect(r.state.players.P99).toBeDefined(); // the ones away longest make room
+    expect(r.state.players.P0).toBeUndefined();
+    r.wait(FORGOTTEN_AFTER).join('Ana');
+    expect(Object.keys(r.state.players)).toEqual(['Ana']);
+  });
+
+  test('a name is free again while its player is away', () => {
+    const r = new Room().join('Ana').drop('Ana').wait(AWAY_AFTER).do({ type: 'join', id: 'phone', name: 'Ana' });
+    expect(r.see('phone').me.name).toBe('Ana');
+    expect(r.join('Ana').see('Ana').me.name).toBe('Ana 2');
   });
 
   test('someone who is gone never holds up the game', () => {
@@ -372,7 +398,7 @@ describe('always', () => {
       else if (what < 20) r.clue(id);
       else if (what < 32 && r.clueBy(other) && r.state.players[id]) r.guess(id, other, pick(3) > 0);
       else if (what < 35 && r.clueBy(other)) r.do({ type: 'pick', id, clue: r.clueBy(other).id, square: pick(30) });
-      else if (what < 39) r.wait([100, AWAY_AFTER, LEFT_AFTER][pick(3)]!);
+      else if (what < 39) r.wait([100, AWAY_AFTER, FORGOTTEN_AFTER][pick(3)]!);
       else if (pick(6) === 0) r.newGrid(id, [4, 5][pick(2)]!);
       check(r);
     }
@@ -435,7 +461,7 @@ describe('always', () => {
 
   test('whatever happened, whoever is here can play to the end', () => {
     for (let seed = 1; seed <= 150; seed++) {
-      const r = chaos(seed, 120, () => {}).join('Ana', 'Ben').drop('Cy').drop('Dee').wait(LEFT_AFTER);
+      const r = chaos(seed, 120, () => {}).join('Ana', 'Ben').drop('Cy').drop('Dee').wait(FORGOTTEN_AFTER);
       for (let i = 0; i < 80 && !isOver(r.state); i++) {
         const c = r.state.clues[0];
         if (c) r.do({ type: 'guess', id: ['Ana', 'Ben'].find((id) => id !== c.by && !c.knew.includes(id))!, clue: c.id, word: c.word, square: c.square });

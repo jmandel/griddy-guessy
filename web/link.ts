@@ -1,6 +1,6 @@
 // The connection to the server: opens, notices when it has died, and comes
 // back by itself. The game's state is whatever view arrived last.
-import { CLOSED_IDLE, type ToPage, type ToServer } from '../core/protocol.ts';
+import { CLOSED_IDLE, CLOSED_LEFT, type ToPage, type ToServer } from '../core/protocol.ts';
 import type { View } from '../core/game.ts';
 
 /** 'cut off' only once it has lasted a few seconds: a blip isn't worth a word. */
@@ -10,12 +10,25 @@ interface Options {
   url: string;
   token: string;
   name: string;
+  /** The first grid's size, when creating a room. */
+  size?: number;
   onView(view: View): void;
   onRefused(why: string): void;
   onStatus(status: LinkStatus): void;
+  /** The player left for good, here or in another tab. */
+  onLeft(): void;
 }
 
 const CUT_OFF_AFTER = 4000, PING_EVERY = 10_000, SILENT_AFTER = 8000, FRESH_FOR = 5000;
+
+/** Give up this device's place in a room, whether or not the room is open. */
+export function leaveForGood(url: string, token: string): Promise<void> {
+  return new Promise((done, failed) => {
+    const ws = new WebSocket(url);
+    ws.onopen = () => ws.send(JSON.stringify({ type: 'leave', token } satisfies ToServer));
+    ws.onclose = (e) => (e.code === CLOSED_LEFT ? done() : failed(new Error('not connected')));
+  });
+}
 
 export class Link {
   name: string;
@@ -51,12 +64,7 @@ export class Link {
     if (this.ws?.readyState === WebSocket.OPEN) this.hello();
   }
 
-  /** Leave the room for good, rather than for a moment. */
-  leave() {
-    if (this.ws?.readyState === WebSocket.OPEN) this.ws.send(JSON.stringify({ type: 'leave' } satisfies ToServer));
-    this.close();
-  }
-
+  /** Go elsewhere. The player keeps their place in the room. */
   close() {
     this.ended = true;
     clearInterval(this.pinger);
@@ -69,7 +77,7 @@ export class Link {
     this.ws?.close();
   }
 
-  private hello() { this.ws!.send(JSON.stringify({ type: 'hello', token: this.o.token, name: this.name } satisfies ToServer)); }
+  private hello() { this.ws!.send(JSON.stringify({ type: 'hello', token: this.o.token, name: this.name, size: this.o.size } satisfies ToServer)); }
 
   private open() {
     clearTimeout(this.retry);
@@ -89,7 +97,11 @@ export class Link {
       this.o.onStatus('fine');
       this.o.onView(m.view);
     };
-    ws.onclose = (e) => { if (ws === this.ws) this.lost(e.code === CLOSED_IDLE); };
+    ws.onclose = (e) => {
+      if (ws !== this.ws) return;
+      if (e.code === CLOSED_LEFT) { this.close(); return this.o.onLeft(); }
+      this.lost(e.code === CLOSED_IDLE);
+    };
   }
 
   private lost(idle = false) {

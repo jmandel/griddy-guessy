@@ -3,8 +3,9 @@ import { afterEach, expect, test } from 'bun:test';
 import { mkdtempSync, rmSync } from 'node:fs';
 import { tmpdir } from 'node:os';
 import { join } from 'node:path';
-import type { View } from '../core/game.ts';
-import { CLOSED_IDLE, roomName, type ToPage, type ToServer } from '../core/protocol.ts';
+import { AWAY_AFTER, type View } from '../core/game.ts';
+import { CLOSED_IDLE, CLOSED_LEFT, roomName, type ToPage, type ToServer } from '../core/protocol.ts';
+import { TestClock } from './clock.ts';
 import { serve, type Config } from './server.ts';
 import { fileStore } from './store.ts';
 
@@ -25,9 +26,9 @@ class Page {
   refused: string[] = [];
   closed: number | null = null;
   ws: WebSocket;
-  constructor(port: number, readonly name: string, room = 'den', token = `token-of-${name}-0123456789`, origin = ORIGIN) {
+  constructor(port: number, readonly name: string, room = 'den', token = `token-of-${name}-0123456789`, origin = ORIGIN, size?: number) {
     this.ws = new WebSocket(`ws://localhost:${port}/play?room=${room}`, { headers: { origin } } as any);
-    this.ws.onopen = () => this.say({ type: 'hello', token, name });
+    this.ws.onopen = () => this.say({ type: 'hello', token, name, size });
     this.ws.onmessage = ({ data }) => {
       const m: ToPage = JSON.parse(data);
       if (m.type === 'view') this.view = m.view;
@@ -55,6 +56,16 @@ test('players in a room see each other play; other rooms are separate', async ()
   await until(() => ana.view!.solved.length === 1 && ana.view!.me.square !== null);
   expect(far.view!.players.length).toBe(1);
   expect(far.view!.rows).not.toEqual(ana.view!.rows);
+});
+
+test('whoever creates a room chooses its first grid size, and later arrivals do not change it', async () => {
+  const s = start();
+  const ana = new Page(s.port, 'Ana', 'small', undefined, ORIGIN, 4);
+  expect((await until(() => ana.view)).size).toBe(4);
+  const ben = new Page(s.port, 'Ben', 'small', undefined, ORIGIN, 5);
+  expect((await until(() => ben.view)).size).toBe(4);
+  const cy = new Page(s.port, 'Cy', 'usual');
+  expect((await until(() => cy.view)).size).toBe(5);
 });
 
 test('a refused move is explained only to whoever made it', async () => {
@@ -100,11 +111,20 @@ test('the game goes on when it cannot be saved', async () => {
   await until(() => ben.view!.clues.length + ben.view!.solved.length);
 });
 
-test('leaving is seen by the others at once', async () => {
+test('leaving for good is seen by the others at once, and can be done without joining first', async () => {
   const s = start();
   const ana = new Page(s.port, 'Ana'), ben = new Page(s.port, 'Ben');
   await until(() => ben.view?.players.length === 2);
-  ana.say({ type: 'leave' });
+  const tab = new Page(s.port, 'Ana');
+  await until(() => tab.view);
+  ana.say({ type: 'leave', token: 'token-of-Ana-0123456789' });
+  await until(() => ana.closed === CLOSED_LEFT && tab.closed === CLOSED_LEFT); // every tab of theirs
+  await until(() => ben.view!.players.length === 1);
+  const cy = new Page(s.port, 'Cy');
+  await until(() => ben.view!.players.length === 2);
+  cy.ws.close();
+  const ws = new WebSocket(`ws://localhost:${s.port}/play?room=den`, { headers: { origin: ORIGIN } } as any);
+  ws.onopen = () => ws.send(JSON.stringify({ type: 'leave', token: 'token-of-Cy-0123456789' }));
   await until(() => ben.view!.players.length === 1);
 });
 
@@ -126,10 +146,34 @@ test('nonsense is ignored and a flood is cut off', async () => {
   expect(await until(() => ana.closed)).toBe(1008);
 });
 
-test('a room nobody plays in lets go of its connections, so the machine can stop', async () => {
-  const s = start({ idleMs: 150 });
-  const ana = new Page(s.port, 'Ana');
-  expect(await until(() => ana.closed)).toBe(CLOSED_IDLE);
+test('someone who disconnects shows as away after five seconds, and is back at once', async () => {
+  const clock = new TestClock(), s = start({ clock });
+  const ana = new Page(s.port, 'Ana'), ben = new Page(s.port, 'Ben');
+  await until(() => ben.view?.players.length === 2 && ana.view);
+  const doing = () => ben.view!.players.find((p) => p.name === 'Ana')!.doing;
+  ana.ws.close();
+  await until(() => ana.closed);
+  await Bun.sleep(30); // the server hears of it
+  clock.advance(AWAY_AFTER - 1);
+  await Bun.sleep(30);
+  expect(doing()).toBe('thinking');
+  clock.advance(10);
+  await until(() => doing() === 'away');
+  new Page(s.port, 'Ana');
+  await until(() => doing() === 'thinking');
+});
+
+test('a room nobody plays in for half an hour lets go of its connections, so the machine can stop', async () => {
+  const clock = new TestClock(), s = start({ clock });
+  const ana = new Page(s.port, 'Ana'), ben = new Page(s.port, 'Ben'), cy = new Page(s.port, 'Cy', 'elsewhere');
+  await until(() => ana.view?.players.length === 2 && cy.view);
+  clock.advance(29 * 60_000);
+  cy.clue('still');
+  await until(() => cy.view!.clues.length);
+  clock.advance(2 * 60_000);
+  await until(() => ana.closed === CLOSED_IDLE && ben.closed === CLOSED_IDLE);
+  await Bun.sleep(30);
+  expect(cy.closed).toBeNull();
 });
 
 test('room names make safe links', () => {

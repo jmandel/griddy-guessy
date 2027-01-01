@@ -1,13 +1,15 @@
 import { render } from 'preact';
-import { useEffect, useRef, useState } from 'preact/hooks';
+import { useEffect, useReducer, useRef, useState } from 'preact/hooks';
 import { roomName } from '../core/protocol.ts';
 import type { View } from '../core/game.ts';
 import { CARDS } from '../core/cards.ts';
-import { myName, myRooms, playUrl, rememberName, rememberRoom, token } from './device.ts';
+import { myName, forgetRoom, hasLeft, myRooms, playUrl, rememberName, rememberRoom, token } from './device.ts';
 import { Board, Tile } from './board.tsx';
 import { Game } from './game.tsx';
-import { Link, type LinkStatus } from './link.ts';
-import { Share, roomUrl } from './share.tsx';
+import { LeaveForGood } from './leave.tsx';
+import { Link, leaveForGood, type LinkStatus } from './link.ts';
+import { RoomLink } from './share.tsx';
+import { SizeMenu } from './size.tsx';
 
 const roomInAddress = () => roomName(decodeURIComponent(location.hash.slice(1)));
 const suggestRoom = () => { const words = CARDS.flatMap((c) => [...c.front, ...c.back]).filter((w) => w.length < 9 && !w.includes(' ')), w = () => words[Math.floor(Math.random() * words.length)]!; return `${w()}-${w()}`; };
@@ -15,44 +17,64 @@ const suggestRoom = () => { const words = CARDS.flatMap((c) => [...c.front, ...c
 function App() {
   const [room, setRoom] = useState(roomInAddress);
   const [name, setName] = useState(myName);
+  const [, redraw] = useReducer((n: number) => n + 1, 0);
   useEffect(() => {
     const go = () => setRoom(roomInAddress());
     addEventListener('hashchange', go);
     return () => removeEventListener('hashchange', go);
   }, []);
-  const enter = (r: string, n: string) => {
-    rememberName(n); setName(n);
+  const [size, setSize] = useState<number>();
+  const enter = (r: string, n: string, size?: number) => {
+    setSize(size);
+    rememberName(n); setName(n); rememberRoom(r);
     location.hash = r; setRoom(r);
+    redraw(0); // the room may be one that was left, at the same address
   };
-  if (!room || !name) return <Welcome room={room} name={name} enter={enter} />;
-  return <Room key={room} room={room} name={name} rename={(n) => { rememberName(n); setName(n); }} />;
+  if (!room || !name || hasLeft(room)) return <Welcome key={room} room={room} name={name} enter={enter} />;
+  return <Room key={room} room={room} name={name} size={size} rename={(n) => { rememberName(n); setName(n); }} />;
 }
 
 /** The home page, or the door of a room for someone with no name yet. */
-function Welcome({ room, name, enter }: { room: string; name: string; enter(room: string, name: string): void }) {
+function Welcome({ room, name, enter }: { room: string; name: string; enter(room: string, name: string, size?: number): void }) {
   const [draft, setDraft] = useState(name);
   const [newRoom, setNewRoom] = useState(suggestRoom);
+  const [size, setSize] = useState(5);
   const target = room || roomName(newRoom);
   return (
     <main class="welcome">
       <h1>Griddy Guessy</h1>
       <Example />
       <p>Everyone holds a secret square. Give a one-word clue that fits both its row and its column, and the others work out which square you have. You win or lose together.</p>
-      <form onSubmit={(e) => { e.preventDefault(); if (draft.trim() && target) enter(target, draft.trim()); }}>
+      {room && hasLeft(room) && <p>You left {room} for good. You can join it again and get a new square.</p>}
+      <form onSubmit={(e) => { e.preventDefault(); if (draft.trim() && target) enter(target, draft.trim(), room ? undefined : size); }}>
         <label>Your name<input value={draft} onInput={(e) => setDraft(e.currentTarget.value)} maxLength={20} autocomplete="nickname" required /></label>
         {!room && <>
-          <label>Room name<input value={newRoom} onInput={(e) => setNewRoom(e.currentTarget.value)} maxLength={40} autocapitalize="off" spellcheck={false} required /></label>
-          <div class="roomLink">
-            <p>Anyone with this link can drop in at any time. Every room has its own game.</p>
-            <p><output>{target ? roomUrl(target).replace(/^https?:\/\//, '') : 'Type a room name to see its link.'}</output></p>
-            {target && <Share room={target}>Share the link</Share>}
+          <div class="pair">
+            <label>Room name<input value={newRoom} onInput={(e) => setNewRoom(e.currentTarget.value)} maxLength={40} autocapitalize="off" spellcheck={false} required /></label>
+            <SizeMenu size={size} choose={setSize} />
           </div>
+          {target && <RoomLink room={target} />}
+          <p class="note">Anyone with the link can drop in at any time. Every room has its own game.</p>
         </>}
-        <button class="primary">{room ? `Join ${room}` : 'Open the room'}</button>
+        <button class="primary">{room ? `Join ${room}` : myRooms().includes(target) ? 'Go to the room' : 'Create the room'}</button>
       </form>
-      {!room && myRooms().length > 0 && <nav><h2>Rooms you have been in</h2><ul>{myRooms().map((r) => <li key={r}><a href={`#${r}`}>{r}</a></li>)}</ul></nav>}
+      {!room && <Rooms />}
       {room && <a href="#">Start a different room</a>}
     </main>
+  );
+}
+
+const leaveRoom = async (room: string) => { await leaveForGood(playUrl(room), token); forgetRoom(room); };
+
+function Rooms() {
+  const [rooms, setRooms] = useState(myRooms);
+  if (!rooms.length) return null;
+  return (
+    <nav>
+      <h2>Your rooms</h2>
+      <p>You keep your place in each of these until you leave it for good.</p>
+      <ul>{rooms.map((r) => <li key={r}><a href={`#${r}`}>{r}</a><LeaveForGood room={r} leave={async () => { await leaveRoom(r); setRooms(myRooms()); }} /></li>)}</ul>
+    </nav>
   );
 }
 
@@ -69,7 +91,7 @@ function Example() {
   );
 }
 
-function Room({ room, name, rename }: { room: string; name: string; rename(name: string): void }) {
+function Room({ room, name, size, rename }: { room: string; name: string; size?: number; rename(name: string): void }) {
   const [view, setView] = useState<View | null>(null);
   const [status, setStatus] = useState<LinkStatus>('fine');
   const [refused, setRefused] = useState<{ why: string; n: number } | null>(null);
@@ -79,15 +101,16 @@ function Room({ room, name, rename }: { room: string; name: string; rename(name:
     rememberRoom(room);
     let n = 0;
     const l = link.current = new Link({
-      url: playUrl(room), token, name,
+      url: playUrl(room), token, name, size,
       onView: (v) => { setView(v); setRefused(null); },
       onRefused: (why) => setRefused({ why, n: ++n }),
       onStatus: setStatus,
+      onLeft: () => { forgetRoom(room); location.replace('#'); },
     });
     return () => { l.close(); document.title = 'Griddy Guessy'; };
   }, [room]);
   if (!view) return <main class="arriving"><p>{refused?.why ?? (status === 'cut off' ? `Still trying to reach ${room}…` : `Opening ${room}…`)}</p>{(refused || status === 'cut off') && <a href="#">Back to the start page</a>}</main>;
-  return <Game room={room} view={view} status={status} refused={refused?.why ?? null} send={(m) => { setRefused(null); link.current!.send(m); }} rename={(n) => { rename(n); link.current!.rename(n); }} leave={() => { link.current!.leave(); location.hash = ''; }} />;
+  return <Game room={room} view={view} status={status} refused={refused?.why ?? null} send={(m) => { setRefused(null); link.current!.send(m); }} rename={(n) => { rename(n); link.current!.rename(n); }} leaveForGood={() => leaveRoom(room)} />;
 }
 
 render(<App />, document.getElementById('app')!);

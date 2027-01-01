@@ -1,20 +1,21 @@
 // Rooms in play: who is connected, when to tick, and sending everyone their
 // own view after each change. All rules are in core/game.ts.
 import { newRoom, nextChange, step, viewFor, type Event, type PlayerId, type State } from '../core/game.ts';
-import type { ToPage, ToServer } from '../core/protocol.ts';
+import { CLOSED_LEFT, type ToPage, type ToServer } from '../core/protocol.ts';
+import { realClock, type Clock } from './clock.ts';
 import type { Store } from './store.ts';
 
 /** One open page. */
-export interface Connection { send(message: ToPage): void }
+export interface Connection { send(message: ToPage): void; close(code: number): void }
 
 class Room {
   state: State;
   /** A player may have the room open more than once. */
   connections = new Map<Connection, PlayerId>();
-  timer?: Timer;
+  private cancelTick = () => {};
 
-  constructor(readonly name: string, private store: Store, seed: () => number) {
-    this.state = store.load(name) ?? newRoom(seed());
+  constructor(readonly name: string, private store: Store, private clock: Clock, seed: () => number, size?: number) {
+    this.state = store.load(name) ?? newRoom(seed(), size);
     // Nobody is connected to a room that was just loaded. Whoever was here
     // when the server stopped gets the usual time to come back.
     for (const [id, p] of Object.entries(this.state.players)) if (p.goneSince === null) this.apply({ type: 'disconnect', id });
@@ -23,7 +24,7 @@ class Room {
 
   /** Returns why the event was refused, if it was. */
   apply(event: Event): string | undefined {
-    const now = Date.now();
+    const now = this.clock.now();
     const { state, refused } = step(this.state, event, now);
     if (refused) return refused;
     this.state = state;
@@ -33,35 +34,47 @@ class Room {
       const view = viewFor(state, id, now);
       if (view) c.send({ type: 'view', view });
     }
-    clearTimeout(this.timer);
+    this.sleep();
     const next = nextChange(state, now);
     // (A moment late, so the change is certainly due.)
-    if (next !== null && this.connections.size) this.timer = setTimeout(() => this.apply({ type: 'tick' }), Math.min(next - now + 5, 2 ** 30));
+    if (next !== null && this.connections.size) this.cancelTick = this.clock.after(next - now + 5, () => this.apply({ type: 'tick' }));
   }
+
+  sleep() { this.cancelTick(); this.cancelTick = () => {}; }
 
   has(id: PlayerId) { return [...this.connections.values()].includes(id); }
 }
 
 export class Rooms {
   private rooms = new Map<string, Room>();
-  constructor(private store: Store, private seed = () => crypto.getRandomValues(new Uint32Array(1))[0]!) {}
+  constructor(private store: Store, private clock = realClock, private seed = () => crypto.getRandomValues(new Uint32Array(1))[0]!) {}
 
   receive(roomName: string, c: Connection, id: PlayerId | null, m: Exclude<ToServer, { type: 'ping' }>) {
-    if (m.type === 'hello') return this.join(roomName, c, id!, m.name);
+    if (m.type === 'hello') return this.join(roomName, c, id!, m.name, m.size);
+    if (m.type === 'leave') return this.leave(roomName, c, id!);
     const room = this.rooms.get(roomName);
     if (!room || !id || room.connections.get(c) !== id) return;
-    if (m.type === 'leave') {
-      for (const [other, pid] of room.connections) if (pid === id) room.connections.delete(other);
-      room.apply({ type: 'leave', id });
-      return this.letGo(room);
-    }
     const why = room.apply({ ...m, id });
     if (why) c.send({ type: 'refused', why });
   }
 
-  private join(name: string, c: Connection, id: PlayerId, playerName: string) {
+  private open(name: string, size?: number) {
     let room = this.rooms.get(name);
-    if (!room) this.rooms.set(name, room = new Room(name, this.store, this.seed));
+    if (!room) this.rooms.set(name, room = new Room(name, this.store, this.clock, this.seed, size));
+    return room;
+  }
+
+  private leave(name: string, c: Connection, id: PlayerId) {
+    const room = this.open(name);
+    const theirs = [...room.connections].filter(([, pid]) => pid === id).map(([other]) => other);
+    for (const other of theirs) room.connections.delete(other);
+    room.apply({ type: 'leave', id });
+    for (const other of new Set([c, ...theirs])) other.close(CLOSED_LEFT);
+    this.letGo(room);
+  }
+
+  private join(name: string, c: Connection, id: PlayerId, playerName: string, size?: number) {
+    const room = this.open(name, size);
     room.connections.set(c, id);
     const why = room.apply({ type: 'join', id, name: playerName });
     if (why) {
@@ -83,7 +96,7 @@ export class Rooms {
   /** An empty room stays only on disk, and the clock catches up on return. */
   private letGo(room: Room) {
     if (room.connections.size) return;
-    clearTimeout(room.timer);
+    room.sleep();
     this.rooms.delete(room.name);
   }
 

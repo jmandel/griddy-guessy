@@ -30,6 +30,12 @@ button:active:not(:disabled) { transform: scale(.98); }
 .primary { background: var(--ink); color: var(--paper); }
 button:disabled { cursor: default; background: var(--wash); color: var(--quiet); }
 input { background: none; border-radius: 0; border-bottom: 2px solid var(--ink); padding: .3rem 0; min-width: 0; width: 100%; font-size: max(1.25rem, 16px); font-weight: 500; }
+select { font: inherit; font-size: max(1.25rem, 16px); font-weight: 500; color: inherit; height: 2.75rem; border: 0; border-bottom: 2px solid var(--ink); border-radius: 0; padding: 0 1.5rem 0 0; cursor: pointer; appearance: none;
+  background: url("data:image/svg+xml,%3Csvg xmlns='http://www.w3.org/2000/svg' viewBox='0 0 12 8'%3E%3Cpath d='M1 1.5l5 5 5-5' fill='none' stroke='%237a82a6' stroke-width='2'/%3E%3C/svg%3E") right .1rem center / .75rem no-repeat; }
+option { color: #12173a; background: #fff; }
+.size { display: grid; color: var(--quiet); font-size: .95rem; } .size select { color: var(--ink); }
+/* A field and its companion on one line, their baselines together. */
+.pair { display: flex; gap: 1rem; align-items: end; } .pair > :first-child:not(.size) { flex: 1; min-width: 0; }
 input::placeholder { color: var(--quiet); opacity: .75; font-weight: 400; }
 input:focus { outline: none; box-shadow: 0 2px 0 var(--ink); }
 :focus-visible { outline: 2px solid var(--ink); outline-offset: 2px; }
@@ -148,13 +154,14 @@ button.square:active:not(:disabled) { transform: none; }
 .clues b { font-size: 1.45rem; line-height: 1.15; font-weight: 700; font-stretch: 84%; letter-spacing: -.01em; overflow-wrap: anywhere; }
 .clues span { color: var(--quiet); }
 @media (hover: hover) { .clues button:hover b { text-decoration: underline; text-decoration-thickness: 2px; text-underline-offset: .18em; } }
-.people { display: flex; flex-wrap: wrap; align-items: center; gap: .3rem 1.2rem; color: var(--quiet); }
+.people { display: grid; gap: .5rem; justify-items: start; color: var(--quiet); }
+.people ul { display: flex; flex-wrap: wrap; gap: .3rem 1.2rem; }
 .people b { color: var(--ink); }
 .over { display: grid; gap: 1.2rem; }
 .panel .over h2 { font-size: 1.5rem; font-weight: 500; }
 .panel .over h2 b { font-size: 4.2rem; line-height: .95; font-weight: 800; font-stretch: 68%; letter-spacing: -.03em; }
 .misses { display: grid; gap: .7rem; } .misses b { font-weight: 700; } .misses b:first-child { font-size: 1.15rem; }
-.next { display: grid; gap: .5rem; } .next p { color: var(--quiet); } .next .line { align-items: center; gap: .9rem; }
+.next { display: grid; gap: .5rem; } .next p { color: var(--quiet); } .next .ask { color: var(--ink); } .next .pair { justify-content: space-between; }
 dialog { border: 0; border-radius: .5rem; background: var(--paper); color: inherit; padding: 0; width: min(25rem, calc(100vw - 2rem)); max-height: calc(100dvh - 2rem); animation: appear 200ms ease-out; }
 dialog::backdrop { background: #0a0e28a6; }
 .menu { display: grid; gap: 1.2rem; padding: 0 1.25rem 1.25rem; }
@@ -162,9 +169,11 @@ dialog::backdrop { background: #0a0e28a6; }
 .menu h2 { font-size: 1.1rem; overflow-wrap: anywhere; }
 .menu label { color: var(--quiet); font-size: .95rem; } .menu input { color: var(--ink); }
 .menu .line button { flex: none; }
-.menu details, .leave { border-top: 1px solid var(--line); }
+.menu details, .exits { border-top: 1px solid var(--line); }
 .menu details { margin-bottom: -1.2rem; } .menu details p { margin-bottom: .7rem; }
-.leave { background: none; border-radius: 0; padding: .9rem 0 0; text-align: left; }
+.exits { display: grid; gap: .3rem; padding-top: 1rem; } .exits p { margin: 0; color: var(--quiet); } .exits a { display: block; color: var(--ink); font-weight: 600; padding: .3rem 0; }
+.exits .quiet { margin-left: -.4rem; }
+.leaving { display: grid; gap: .7rem; flex-basis: 100%; padding: .4rem 0 .6rem; } .leaving p { color: var(--ink); }
 summary { cursor: pointer; font-weight: 600; min-height: 2.75rem; padding: .6rem 0; }
 
 /* ---- start page ---- */
@@ -173,10 +182,13 @@ summary { cursor: pointer; font-weight: 600; min-height: 2.75rem; padding: .6rem
 .welcome form { display: grid; gap: 1.2rem; }
 .welcome label { display: grid; color: var(--quiet); font-size: .95rem; } .welcome input { color: var(--ink); }
 .welcome h2 { font-size: 1rem; }
-.roomLink { display: grid; gap: .5rem; justify-items: start; } .roomLink p:first-child { color: var(--quiet); font-size: .95rem; }
+.roomLink { display: flex; flex-wrap: wrap; gap: .5rem 1rem; align-items: center; justify-content: space-between; } .roomLink output { flex: 1 1 9rem; }
 .roomLink output { font-weight: 600; overflow-wrap: anywhere; }
+.note { color: var(--quiet); font-size: .95rem; }
 .welcome form > .primary { margin-top: .4rem; }
-.welcome li a { display: inline-block; padding: .5rem 0; }
+.welcome nav p { color: var(--quiet); font-size: .95rem; margin: .2rem 0 .4rem; }
+.welcome li { display: flex; flex-wrap: wrap; align-items: center; justify-content: space-between; border-top: 1px solid var(--line); }
+.welcome li a { padding: .6rem 0; font-weight: 600; flex: 1; }
 .example { --label: 7rem; --head: 4.2rem; --word: 1.5rem; }
 .example .square { aspect-ratio: 1.3; }
 .example .filled { animation: land 460ms 420ms cubic-bezier(.2, 1.5, .4, 1) backwards; }

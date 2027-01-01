@@ -5,6 +5,7 @@ import { tmpdir } from 'node:os';
 import { join } from 'node:path';
 import { chromium, type Page } from 'playwright-core';
 import { newRoom, step } from '../core/game.ts';
+import { TestClock } from '../server/clock.ts';
 import { serve } from '../server/server.ts';
 import { fileStore } from '../server/store.ts';
 
@@ -20,7 +21,8 @@ function seed() {
   }
 }
 const dir = mkdtempSync(join(tmpdir(), 'griddy-'));
-const server = process.env.URL ? null : serve({ port: 0, store: fileStore(dir), origins: [], webDir: 'dist', seed });
+const clock = new TestClock();
+const server = process.env.URL ? null : serve({ port: 0, clock, store: fileStore(dir), origins: [], webDir: 'dist', seed });
 const site = process.env.URL ?? `http://localhost:${server!.port}/`;
 const room = `test-${Date.now().toString(36)}`;
 const browser = await chromium.launch({ executablePath: process.env.CHROMIUM ?? '/usr/bin/chromium' });
@@ -31,11 +33,14 @@ const check = (ok: unknown, what: string) => { checks++; if (!ok) throw new Erro
 async function open(name: string, viewport: { width: number; height: number }, more: { rem?: number; dark?: boolean } = {}) {
   const context = await browser.newContext({ viewport, colorScheme: more.dark ? 'dark' : 'light', hasTouch: viewport.width < 800 });
   const page = await context.newPage();
+  await page.clock.install();
   page.on('pageerror', (e) => errors.push(`${name}: ${e.message}`));
   if (more.rem) await page.addInitScript((px) => { document.addEventListener('DOMContentLoaded', () => { document.documentElement.style.fontSize = `${px}px`; }); }, more.rem);
   await page.goto(`${site}#${room}`);
   return page;
 }
+/** Time passes on the server. (A deployed one takes its own time.) */
+const wait = async (ms: number) => { if (server) { await Bun.sleep(50); clock.advance(ms); } };
 const shot = (p: Page, name: string) => p.screenshot({ path: `${shots}${name}.png` });
 const join_ = async (p: Page, name: string) => { await p.getByLabel('Your name').fill(name); await p.getByRole('button', { name: `Join ${room}` }).click(); await p.waitForSelector('.game'); };
 /** The square a player holds, or has a clue out for. */
@@ -46,11 +51,12 @@ async function guess(p: Page, word: string, square: string) {
   await choose(p, word);
   await p.locator(`[data-square=${square}]`).click();
   await p.getByRole('button', { name: `Lock in ${square}` }).waitFor();
-  await p.waitForTimeout(450); await p.locator(`[data-square=${square}]`).click(); // tapping it again locks it in
+  await p.clock.fastForward(450); await p.locator(`[data-square=${square}]`).click(); // tapping it again locks it in
   await p.locator('.guessingClue').waitFor({ state: 'detached' });
 }
 /** `giver` gives a clue and `guesser` guesses it, unless it was filled in because both held the square. */
 async function turn(giver: Page, guesser: Page, word: string, wrong: boolean) {
+  await wait(1000);
   const square = (await mySquare(giver))!;
   let guessed = false;
   await giver.getByLabel('Your clue').fill(word); await giver.getByRole('button', { name: 'Give clue' }).click();
@@ -69,6 +75,9 @@ const noSideways = async (p: Page, what: string) => { check(await p.evaluate(() 
 try {
   const home = await (await browser.newContext({ viewport: { width: 390, height: 844 } })).newPage();
   await home.goto(site); await home.waitForSelector('.welcome'); await home.waitForTimeout(300); await shot(home, '0-home');
+  await home.getByLabel('Your name').fill('Zed'); await home.getByLabel('Grid size').selectOption('4'); await home.getByRole('button', { name: 'Create the room' }).click(); await home.waitForSelector('.game');
+  check((await home.locator('.game .square').count()) === 16, 'a room is created with the grid size chosen on the start page');
+  await home.context().close();
   const ana = await open('Ana', { width: 390, height: 844 });
   await shot(ana, '1-door'); await join_(ana, 'Ana'); await ana.waitForTimeout(300); await shot(ana, '2-alone');
   const cy = await open('Cy', { width: 360, height: 640 }, { rem: 21, dark: true }); await join_(cy, 'Cy');
@@ -111,20 +120,34 @@ try {
   check((await mySquare(ana)) === square && (await ben.locator('.people').textContent()) === before, 'a reload keeps the square, and the others see no change');
 
   // Cy vanishes, and the other two play on to the end, with one wrong guess.
-  await cy.context().close();
+  await cy.context().close(); await wait(6000);
   let missed = '';
   for (let i = 0; !(await ana.locator('.over').count()); i++) if (await turn(ana, ben, `clue${i}`, !missed)) missed ||= `clue${i}`;
   const score = await ben.locator('.over h2').textContent();
   check(score === '24 of 25 right', `the game reaches its end without Cy: ${score}`);
   check((await ana.locator('.missed > span').textContent()) === missed, 'the end shows where the missed clue belonged');
   await ana.waitForTimeout(400); await shot(ana, '5-over-phone'); await shot(ben, '5-over-laptop');
-  await ben.getByRole('button', { name: 'Play 4 by 4' }).click();
+  await ben.getByLabel('Grid size').selectOption('4'); await ben.getByText('New word cards are dealt.').waitFor(); await ben.getByRole('button', { name: 'Next grid' }).click();
   await ana.waitForFunction(() => document.querySelectorAll('.game .square').length === 16);
   check(true, 'a new grid of another size reaches everyone');
   await ana.getByRole('button', { name: 'Menu' }).click(); await ana.waitForTimeout(200); await shot(ana, '6-menu');
-  await ana.getByRole('button', { name: 'Leave the room' }).click(); await ana.waitForSelector('.welcome');
-  await ben.getByText('Ana left.').waitFor();
-  check(true, 'leaving is seen at once');
+  await ana.getByRole('link', { name: 'Go to your rooms' }).click(); await ana.waitForSelector('.welcome'); await wait(6000);
+  await ben.getByText(/Away:.*Ana/).waitFor({ timeout: 15000 });
+  check(true, 'going to the start page leaves you in the room, shown as away');
+  await ana.waitForTimeout(200); await ana.screenshot({ path: `${shots}7-rooms.png`, fullPage: true });
+  await ana.getByRole('link', { name: room }).click(); await ben.getByText('Ana is thinking').waitFor();
+  await ana.getByRole('button', { name: 'Menu' }).click(); await ana.getByRole('link', { name: 'Go to your rooms' }).click();
+  await ana.getByRole('button', { name: `Leave ${room} for good` }).click(); await ana.waitForTimeout(150); await ana.screenshot({ path: `${shots}8-leave.png`, fullPage: true });
+  await ana.getByRole('button', { name: 'Leave for good', exact: true }).click();
+  await ben.getByText('Ana left for good.').waitFor();
+  check(!(await ana.getByRole('link', { name: room }).count()) && !(await ben.getByText(/Away:.*Ana/).count()), 'leaving for good gives up your place and takes the room off your list');
+  await ana.goBack(); await ana.getByRole('button', { name: `Join ${room}` }).waitFor(); await ana.waitForTimeout(600);
+  check(!(await ben.locator('.people').textContent())!.includes('Ana'), 'the Back button does not put you back in it');
+  await ana.getByRole('button', { name: `Join ${room}` }).click(); await ben.getByText('Ana is thinking').waitFor();
+  const tab = await ana.context().newPage(); await tab.goto(`${site}#${room}`); await tab.waitForSelector('.game');
+  await tab.getByRole('button', { name: 'Menu' }).click(); await tab.getByRole('button', { name: `Leave ${room} for good` }).click(); await tab.getByRole('button', { name: 'Leave for good', exact: true }).click();
+  await tab.waitForSelector('.welcome'); await ana.waitForSelector('.welcome');
+  check(!(await ana.getByRole('link', { name: room }).count()), 'joining again works, and leaving in one tab leaves in every tab');
   check(!errors.length, `no page errors ${errors.join(' | ')}`);
   console.log(`\nAll ${checks} checks passed.`);
 } catch (e) {

@@ -24,9 +24,12 @@ export type PlayerId = string;
 export const SIZES = [4, 5];
 /** Gone this long, a player shows as away (a reload is over sooner). */
 export const AWAY_AFTER = 5_000;
-/** Gone this long, they have left. Back sooner, they still hold their square. */
-export const LEFT_AFTER = 60_000;
+/** Away this long, they are forgotten. Until then, or until they leave for good, they
+ *  keep their place: people can belong to many rooms. */
+export const FORGOTTEN_AFTER = 30 * 24 * 60 * 60_000;
+/** How many can be here at once, and how many can belong. */
 export const MAX_PLAYERS = 20;
+export const MAX_MEMBERS = 60;
 export const MAX_NAME = 20;
 export const MAX_WORD = 30;
 const NEWS_KEPT = 8;
@@ -90,6 +93,7 @@ export interface State {
 export type Event =
   | { type: 'join'; id: PlayerId; name: string }
   | { type: 'disconnect'; id: PlayerId }
+  /** Give up their place, unlike a disconnection. */
   | { type: 'leave'; id: PlayerId }
   /** `square` is the one they were looking at when they wrote it. */
   | { type: 'clue'; id: PlayerId; square: Square; word: string }
@@ -115,7 +119,7 @@ export function newRoom(seed: number, size = 5): State {
 
 export function step(state: State, event: Event, now: number): Outcome {
   const s = structuredClone(state);
-  removeTheGone(s, now);
+  forget(s, now);
   const refused = handle(s, event, now);
   if (refused) return { state, refused };
   fillInWhatEveryoneKnew(s, now);
@@ -125,7 +129,7 @@ export function step(state: State, event: Event, now: number): Outcome {
 
 function handle(s: State, e: Event, now: number): string | undefined {
   if (e.type === 'tick') return;
-  if (e.type === 'join') return join(s, e.id, e.name);
+  if (e.type === 'join') return join(s, e.id, e.name, now);
   const me = s.players[e.id];
   if (!me) return 'You are not in this room.';
   switch (e.type) {
@@ -135,7 +139,7 @@ function handle(s: State, e: Event, now: number): string | undefined {
 
     case 'leave':
       remove(s, e.id);
-      tell(s, `${me.name} left.`);
+      tell(s, `${me.name} left for good.`);
       return;
 
     case 'clue': {
@@ -188,18 +192,23 @@ function handle(s: State, e: Event, now: number): string | undefined {
   }
 }
 
-function join(s: State, id: PlayerId, rawName: string): string | undefined {
+function join(s: State, id: PlayerId, rawName: string, now: number): string | undefined {
   const name = tidy(rawName, MAX_NAME);
   if (!name) return 'Type your name first.';
   const known = s.players[id];
-  if (!known && Object.keys(s.players).length >= MAX_PLAYERS) return `This room is full (${MAX_PLAYERS} players).`;
-  const taken = new Set(Object.entries(s.players).filter(([other]) => other !== id).map(([, p]) => p.name.toLowerCase()));
+  const others = present(s, now).filter((other) => other !== id);
+  if (others.length >= MAX_PLAYERS) return `This room is full (${MAX_PLAYERS} players).`;
+  // Someone away doesn't keep a name from being used: it may be the same
+  // person on another device.
+  const taken = new Set(others.map((other) => s.players[other]!.name.toLowerCase()));
   let unique = name;
   for (let n = 2; taken.has(unique.toLowerCase()); n++) unique = `${name} ${n}`;
   if (known) {
     Object.assign(known, { name: unique, goneSince: null });
     for (const c of s.clues) if (c.by === id) c.name = unique;
   } else {
+    const longestAway = Object.entries(s.players).sort(([, a], [, b]) => (a.goneSince ?? now) - (b.goneSince ?? now))[0];
+    if (Object.keys(s.players).length >= MAX_MEMBERS) remove(s, longestAway![0]);
     s.players[id] = { name: unique, square: null, goneSince: null };
     tell(s, `${unique} joined.`);
   }
@@ -278,12 +287,8 @@ function fillInWhatEveryoneKnew(s: State, now: number) {
   }
 }
 
-function removeTheGone(s: State, now: number) {
-  for (const [id, p] of Object.entries(s.players)) {
-    if (p.goneSince === null || now - p.goneSince < LEFT_AFTER) continue;
-    remove(s, id);
-    tell(s, `${p.name} left.`);
-  }
+function forget(s: State, now: number) {
+  for (const [id, p] of Object.entries(s.players)) if (p.goneSince !== null && now - p.goneSince >= FORGOTTEN_AFTER) remove(s, id);
 }
 
 function remove(s: State, id: PlayerId) {
@@ -310,7 +315,7 @@ export const label = (s: { size: number }, sq: Square) => `${'ABCDE'[sq % s.size
 /** The next moment something changes by itself, or null if nothing will. */
 export function nextChange(s: State, now: number): number | null {
   const times = Object.values(s.players)
-    .flatMap((p) => (p.goneSince === null ? [] : [p.goneSince + AWAY_AFTER, p.goneSince + LEFT_AFTER]))
+    .flatMap((p) => (p.goneSince === null ? [] : [p.goneSince + AWAY_AFTER, p.goneSince + FORGOTTEN_AFTER]))
     .filter((t) => t > now);
   return times.length ? Math.min(...times) : null;
 }

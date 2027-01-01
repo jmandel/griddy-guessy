@@ -12,8 +12,23 @@ export const token = read('token') ?? makeToken();
 export const myName = () => read('name') ?? '';
 export const rememberName = (name: string) => write('name', name);
 
-export function myRooms(): string[] { try { return JSON.parse(read('rooms') ?? '[]'); } catch { return []; } }
-export const rememberRoom = (room: string) => write('rooms', JSON.stringify([room, ...myRooms().filter((r) => r !== room)].slice(0, 6)));
+const list = (k: string): string[] => { try { return JSON.parse(read(k) ?? '[]'); } catch { return []; } };
+const save = (k: string, rooms: string[]) => write(k, JSON.stringify(rooms.slice(0, 40)));
+
+/** Rooms this device has a place in, latest first. */
+export const myRooms = () => list('rooms');
+/** Rooms left for good: only pressing Join goes back to one, never a link,
+ *  the Back button or a reload by itself. */
+export const hasLeft = (room: string) => list('left').includes(room);
+
+export function rememberRoom(room: string) {
+  save('rooms', [room, ...myRooms().filter((r) => r !== room)]);
+  save('left', list('left').filter((r) => r !== room));
+}
+export function forgetRoom(room: string) {
+  save('rooms', myRooms().filter((r) => r !== room));
+  save('left', [room, ...list('left').filter((r) => r !== room)]);
+}
 
 /** The server: this page's own in development, else the one the site was built for. */
 declare const GAME_SERVER: string;

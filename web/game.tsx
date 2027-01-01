@@ -1,8 +1,10 @@
 import { useEffect, useLayoutEffect, useRef, useState } from 'preact/hooks';
-import { MAX_NAME, MAX_WORD, SIZES, label, wordsOf, type Square, type View } from '../core/game.ts';
+import { MAX_NAME, MAX_WORD, label, wordsOf, type Square, type View } from '../core/game.ts';
 import type { ToServer } from '../core/protocol.ts';
 import { Board, Tile } from './board.tsx';
-import { Share } from './share.tsx';
+import { LeaveForGood } from './leave.tsx';
+import { RoomLink, ShareLink } from './share.tsx';
+import { SizeMenu } from './size.tsx';
 import type { LinkStatus } from './link.ts';
 
 interface Props {
@@ -12,10 +14,10 @@ interface Props {
   refused: string | null;
   send(m: ToServer): void;
   rename(name: string): void;
-  leave(): void;
+  leaveForGood(): Promise<void>;
 }
 
-export function Game({ room, view, status, refused, send, rename, leave }: Props) {
+export function Game({ room, view, status, refused, send, rename, leaveForGood }: Props) {
   const [chosen, setChosen] = useState<number | null>(null);
   const [menu, setMenu] = useState(false);
   const others = view.clues.filter((c) => !c.mine && !c.youKnew);
@@ -61,7 +63,7 @@ export function Game({ room, view, status, refused, send, rename, leave }: Props
       <header>
         <h1>{room}</h1>
         <p>{view.solved.length} right{view.missed.length > 0 && `, ${view.missed.length} wrong`}{!view.over && `, ${view.left} left`}</p>
-        <div class="line"><Share room={room}>Invite</Share><button onClick={() => setMenu(true)}>Menu</button></div>
+        <div class="line"><ShareLink room={room} /><button onClick={() => setMenu(true)}>Menu</button></div>
       </header>
       <Grid view={view} mine={mine} clue={focus && (clue || !given) ? focus : null} guessing={!!clue} given={given} tap={tapSquare} />
       <section class="panel">
@@ -81,7 +83,7 @@ export function Game({ room, view, status, refused, send, rename, leave }: Props
         </>}
         <People room={room} view={view} />
       </section>
-      {menu && <Menu room={room} view={view} send={send} rename={rename} leave={leave} close={() => setMenu(false)} />}
+      {menu && <Menu room={room} view={view} send={send} rename={rename} leaveForGood={leaveForGood} close={() => setMenu(false)} />}
     </main>
   );
 }
@@ -224,12 +226,13 @@ const From = ({ view, clue }: { view: View; clue: View['clues'][number] }) =>
 const DOING = { thinking: 'is thinking', clue: 'gave a clue', waiting: 'is guessing', away: 'is away' };
 
 function People({ room, view }: { room: string; view: View }) {
-  const others = view.players.filter((p) => !p.you);
-  if (!others.length) return <div class="people"><p>Nobody else is here. Send them the link, and they can play as soon as they arrive.</p><Share room={room}>Share the link</Share></div>;
+  const here = view.players.filter((p) => !p.you && p.doing !== 'away'), away = view.players.filter((p) => p.doing === 'away').map((p) => p.name);
   return (
-    <ul class="people">
-      {others.map((p) => <li key={p.id}><span><b>{p.name}</b> {view.over && p.doing !== 'away' ? 'is here' : DOING[p.doing]}</span></li>)}
-    </ul>
+    <div class="people">
+      {here.length > 0 ? <ul>{here.map((p) => <li key={p.id}><b>{p.name}</b> {view.over ? 'is here' : DOING[p.doing]}</li>)}</ul>
+        : <><p>Nobody else is here. Send them the link, and they can play as soon as they arrive.</p><ShareLink room={room} /></>}
+      {away.length > 0 && <p>Away: {away.join(', ')}</p>}
+    </div>
   );
 }
 
@@ -251,21 +254,26 @@ function Over({ view, send }: { view: View; send: Props['send'] }) {
 const NEXT = ['The word cards stay in place and are turned upside down.', 'The word cards stay in place and are flipped over.', 'The word cards stay in place and are turned upside down.', 'New word cards are dealt.'];
 
 function NewGrid({ view, send, done }: { view: View; send: Props['send']; done?(): void }) {
-  const [asking, setAsking] = useState<number | null>(null);
-  const deal = (size: number) => { send({ type: 'newGrid', round: view.round, size }); done?.(); };
-  if (asking !== null) {
-    return <div class="next"><p>This ends the current grid for everyone. {view.left} {view.left === 1 ? 'square is' : 'squares are'} still open.</p><div class="line"><button class="primary" onClick={() => deal(asking)}>Start the next grid</button><button onClick={() => setAsking(null)}>Keep playing</button></div></div>;
-  }
-  const start = (size: number) => (view.over ? deal(size) : setAsking(size));
+  const [size, setSize] = useState(view.size);
+  const [asking, setAsking] = useState(false);
+  useEffect(() => { setSize(view.size); setAsking(false); }, [view.round]);
+  const deal = () => { send({ type: 'newGrid', round: view.round, size }); done?.(); };
   return (
     <div class="next">
-      <div class="line"><button class={view.over ? 'primary' : ''} onClick={() => start(view.size)}>Next grid</button>{SIZES.filter((n) => n !== view.size).map((n) => <button key={n} class="quiet" onClick={() => start(n)}>Play {n} by {n}</button>)}</div>
-      <p>{NEXT[view.turn]}</p>
+      <div class="pair">
+        <SizeMenu size={size} choose={setSize} />
+        {!asking && <button class={view.over ? 'primary' : ''} onClick={view.over ? deal : () => setAsking(true)}>Next grid</button>}
+      </div>
+      <p>{size === view.size ? NEXT[view.turn] : NEXT[3]}</p>
+      {asking && <>
+        <p class="ask">This ends the current grid for everyone. {view.left} {view.left === 1 ? 'square is' : 'squares are'} still open.</p>
+        <div class="line"><button class="primary" onClick={deal}>Start the next grid</button><button onClick={() => setAsking(false)}>Keep playing</button></div>
+      </>}
     </div>
   );
 }
 
-function Menu({ room, view, send, rename, leave, close }: Pick<Props, 'room' | 'view' | 'send' | 'rename' | 'leave'> & { close(): void }) {
+function Menu({ room, view, send, rename, leaveForGood, close }: Pick<Props, 'room' | 'view' | 'send' | 'rename' | 'leaveForGood'> & { close(): void }) {
   const dialog = useRef<HTMLDialogElement>(null);
   const [name, setName] = useState(view.me.name);
   useEffect(() => dialog.current!.showModal(), []);
@@ -273,7 +281,7 @@ function Menu({ room, view, send, rename, leave, close }: Pick<Props, 'room' | '
     <dialog ref={dialog} onClose={close} onClick={(e) => { if (e.target === dialog.current) close(); }}>
       <div class="menu">
         <header><h2>{room}</h2><button class="quiet" onClick={close}>Close</button></header>
-        <Share room={room}>Share the link</Share>
+        <RoomLink room={room} />
         <form onSubmit={(e) => { e.preventDefault(); if (name.trim()) { rename(name.trim()); close(); } }}>
           <label>Your name<span class="line"><input value={name} onInput={(e) => setName(e.currentTarget.value)} maxLength={MAX_NAME} /><button disabled={!name.trim() || name.trim() === view.me.name}>Save</button></span></label>
         </form>
@@ -285,7 +293,10 @@ function Menu({ room, view, send, rename, leave, close }: Pick<Props, 'room' | '
           <p>Someone else may hold the same square as you. Whoever gives a clue first takes it. Anyone else who had it gets a new square, and sits that clue out because they know the answer.</p>
           <p>You get a new square as soon as your clue is guessed. There are no turns. People can come and go at any time, and the game ends when every square has had its guess.</p>
         </details>
-        <button class="leave" onClick={leave}>Leave the room</button>
+        <div class="exits">
+          <p><a href="#">Go to your rooms</a> You keep your place here, and the others see that you are away.</p>
+          <div><LeaveForGood room={room} leave={leaveForGood} /></div>
+        </div>
       </div>
     </dialog>
   );

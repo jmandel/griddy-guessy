@@ -2,7 +2,7 @@
 
 A word game for friends, after Cross Clues. The grid has a word for every row and every column. Each player secretly holds one square and gives one clue that fits both of its words. The others work out which square it is.
 
-A room is a link. Anyone who opens it is playing, and can leave at any time.
+A room is a link. Anyone who opens it is playing. You can belong to many rooms: going elsewhere keeps your place, and only leaving for good gives it up.
 
 ## Rules
 
@@ -11,7 +11,7 @@ A room is a link. Anyone who opens it is playing, and can leave at any time.
 - Anyone but the giver can vote for a square by tapping it, and everyone sees whose votes are where. Tapping your square again locks it in for the whole table: nobody else has to do anything. Every clue gets one guess. A right guess fills the square. A wrong guess uses it up, and the end shows where it belonged.
 - There are no turns. The game is over when every square has had its guess.
 - The word cards are two-sided, with two words on each side. They stay in their places for four grids: as laid, turned upside down, flipped over, and turned again. Then new cards are dealt. The box of 50 gives twenty 5 by 5 grids with no word repeated.
-- A player who disconnects shows as away after 5 seconds and has left after a minute. Coming back sooner, they still hold their square. Nobody's absence holds up the others.
+- A player who disconnects or goes to another room shows as away after 5 seconds, and keeps their square, clue and votes until they leave for good (or stay away for 30 days). Nobody's absence holds up the others.
 - The game can't get stuck. While two people are here, one of them always has a move, and every clue or guess brings the end nearer. `core/game.test.ts` checks both over random games.
 
 ## How it is built
