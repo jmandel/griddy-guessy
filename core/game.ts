@@ -11,7 +11,7 @@
 // clue out. Every square gets one clue and one guess. Nobody's hand holds
 // anything up, so people can come and go at any moment.
 
-import { pickWords } from './words.ts';
+import { CARDS, TURNS, wordShown, type Laid } from './cards.ts';
 
 export type Square = number; // row * size + column
 export type PlayerId = string;
@@ -68,8 +68,12 @@ export interface State {
   size: number;
   rows: string[];
   cols: string[];
-  /** Words already seen in this room. */
-  used: string[];
+  /** The word cards: first those beside the rows, then those above the columns. */
+  cards: Laid[];
+  /** How often they have been turned: every set of cards gives four grids. */
+  turn: number;
+  /** Cards used since the box was last shuffled. */
+  dealt: number[];
   players: Record<PlayerId, Player>;
   clues: Clue[];
   guesses: Guess[];
@@ -98,7 +102,7 @@ export interface Outcome {
 
 export function newRoom(seed: number, size = 5): State {
   const s: State = {
-    round: 0, size, rows: [], cols: [], used: [], players: {}, clues: [], guesses: [], news: [], counter: 0, random: seed >>> 0,
+    round: 0, size, rows: [], cols: [], cards: [], turn: 0, dealt: [], players: {}, clues: [], guesses: [], news: [], counter: 0, random: seed >>> 0,
   };
   layOut(s, size);
   return s;
@@ -171,11 +175,11 @@ function handle(s: State, e: Event, now: number): string | undefined {
     }
 
     case 'newGrid':
-      if (e.round !== s.round) return 'Someone already dealt a new grid.';
+      if (e.round !== s.round) return 'Someone already started a new grid.';
       if (!SIZES.includes(e.size)) return 'That grid size is not available.';
       layOut(s, e.size);
       for (const p of Object.values(s.players)) p.square = null;
-      tell(s, `${me.name} dealt a new grid.`);
+      tell(s, `${me.name} ${['dealt new word cards', 'turned the word cards', 'flipped the word cards over', 'turned the word cards'][s.turn]} for a new grid.`);
   }
 }
 
@@ -211,16 +215,26 @@ function whyNotGuess(s: State, id: PlayerId, clue: Clue | undefined, clueId: num
 
 // ---- squares -------------------------------------------------------------------
 
-/** New words and an empty grid. */
+/** An empty grid, with the next words: the same cards turned, or new ones
+ *  once all four words of each have been used. */
 function layOut(s: State, size: number) {
-  const words = pickWords(2 * size, s.used, (n) => below(s, n));
-  s.used = words.used;
+  if (s.cards.length === 2 * size && s.turn < TURNS - 1) s.turn++;
+  else dealCards(s, 2 * size);
   s.size = size;
-  s.rows = words.words.slice(0, size);
-  s.cols = words.words.slice(size);
+  const words = s.cards.map((c) => wordShown(c, s.turn));
+  s.rows = words.slice(0, size);
+  s.cols = words.slice(size);
   s.clues = [];
   s.guesses = [];
   s.round++;
+}
+
+function dealCards(s: State, n: number) {
+  let box = CARDS.keys().filter((c) => !s.dealt.includes(c)).toArray();
+  if (box.length < n) { s.dealt = []; box = [...CARDS.keys()]; }
+  s.cards = Array.from({ length: n }, () => ({ card: box.splice(below(s, box.length), 1)[0]!, first: below(s, 4) }));
+  s.dealt.push(...s.cards.map((c) => c.card));
+  s.turn = 0;
 }
 
 const allSquares = (s: { size: number }): Square[] => [...Array(s.size ** 2).keys()];
@@ -300,6 +314,8 @@ export interface View {
   size: number;
   rows: string[];
   cols: string[];
+  /** How often the word cards have been turned (see `State`). */
+  turn: number;
   /** Squares that haven't had their guess yet. */
   left: number;
   over: boolean;
@@ -318,7 +334,7 @@ export function viewFor(s: State, id: PlayerId, now: number): View | null {
   if (!me) return null;
   const over = isOver(s);
   return {
-    round: s.round, size: s.size, rows: s.rows, cols: s.cols, left: s.size ** 2 - s.guesses.length, over,
+    round: s.round, size: s.size, rows: s.rows, cols: s.cols, turn: s.turn, left: s.size ** 2 - s.guesses.length, over,
     me: { id, name: me.name, square: me.square },
     players: Object.entries(s.players).map(([pid, p]) => ({
       id: pid, name: p.name, you: pid === id,

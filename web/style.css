@@ -59,7 +59,7 @@ button.square:active:not(:disabled) { transform: none; }
 .tile { display: grid; align-content: center; justify-items: center; gap: 4cqw; margin: 3px 2px 2px 3px; border-radius: 6cqw; line-height: 1; text-align: center; }
 .tile b { font-size: 42cqw; font-weight: 800; font-stretch: 84%; letter-spacing: -.02em; line-height: .9; }
 .tile span { font-weight: 600; white-space: nowrap; font-size: min(19cqw, calc(86cqw / var(--w))); }
-.filled { background: var(--tile); box-shadow: inset 0 0 0 1px var(--tile-edge); animation: place 380ms cubic-bezier(.2, .9, .3, 1); }
+.filled { background: var(--tile); box-shadow: inset 0 0 0 1px var(--tile-edge); }
 .missed { color: var(--quiet); box-shadow: inset 0 0 0 1px var(--line); }
 .missed b { font-weight: 500; }
 .missed span { text-decoration: line-through; text-decoration-thickness: .09em; }
@@ -77,22 +77,46 @@ button.square:active:not(:disabled) { transform: none; }
 .plain .band { opacity: 0; }
 .bandsArrive .band { transition: opacity 320ms ease-out; }
 
-.picks { display: grid; align-content: center; justify-self: center; max-width: 94cqw; animation: appear 180ms ease-out; }
-.picks i { font-style: normal; font-size: min(.8rem, 24cqw); font-stretch: 70%; font-weight: 700; line-height: 1.3; text-align: center; background: var(--ink); color: var(--paper); padding: 0 .35em; overflow: hidden; white-space: nowrap; }
-.wrong::before { content: ''; position: absolute; inset: 0; z-index: 3; background:
-  linear-gradient(to top right, transparent calc(50% - 1.5px), var(--ink) calc(50% - 1.5px) calc(50% + 1.5px), transparent calc(50% + 1.5px)),
-  linear-gradient(to bottom right, transparent calc(50% - 1.5px), var(--ink) calc(50% - 1.5px) calc(50% + 1.5px), transparent calc(50% + 1.5px));
-  animation: strike 1600ms ease-out both; }
-@keyframes place { from { opacity: 0; scale: 1.25; } }
-@keyframes strike { 0% { clip-path: inset(0 100% 0 0); opacity: 1; } 18%, 70% { clip-path: inset(0); opacity: 1; } 100% { clip-path: inset(0); opacity: 0; } }
+/* Votes: names on a square, until someone locks one in. */
+.votes { display: grid; align-content: center; justify-items: center; gap: 1px; }
+.votes i { font-style: normal; font-size: min(.95rem, 21cqw); font-stretch: 72%; font-weight: 700; line-height: 1.2; background: var(--ink); color: var(--paper); border-radius: .2em; padding: 0 .35em; max-width: 94cqw; overflow: hidden; white-space: nowrap; animation: pop 240ms cubic-bezier(.3, 1.6, .5, 1); }
+.armed::before { content: ''; position: absolute; inset: 4px 3px 3px 4px; border-radius: 6cqw; border: 2px dashed var(--ink); animation: appear 180ms ease-out; }
+.yours.armed::after { display: none; }
+
+/* A guess is locked in: the bands snap to it, then the tile lands or falls. */
+.moment .band { transition: translate 200ms cubic-bezier(.3, 1, .4, 1), opacity 120ms; }
+.right { z-index: 3; }
+.right .filled { animation: land 460ms 140ms cubic-bezier(.2, 1.5, .4, 1) backwards; }
+.right::before { content: ''; position: absolute; inset: 2px; border-radius: 6cqw; border: 3px solid var(--ink); animation: ring 620ms 300ms ease-out both; pointer-events: none; }
+.wrong { z-index: 3; }
+.lost { background: var(--tile); box-shadow: inset 0 0 0 1px var(--tile-edge); animation: land 300ms 140ms cubic-bezier(.2, 1.3, .4, 1) backwards, refuse 420ms 460ms linear, fall 380ms 1050ms cubic-bezier(.5, 0, .9, .5) forwards; }
+.lost::after { content: ''; position: absolute; inset: 12%; background:
+  linear-gradient(to top right, transparent calc(50% - 2px), var(--ink) calc(50% - 2px) calc(50% + 2px), transparent calc(50% + 2px)),
+  linear-gradient(to bottom right, transparent calc(50% - 2px), var(--ink) calc(50% - 2px) calc(50% + 2px), transparent calc(50% + 2px));
+  animation: strike 220ms 420ms ease-out backwards; }
+@keyframes land { from { opacity: 0; scale: 1.9; } 40% { opacity: 1; } }
+@keyframes ring { from { opacity: .9; scale: 1; } to { opacity: 0; scale: 1.7; } }
+@keyframes refuse { 0%, 100% { translate: 0; } 15% { translate: -7cqw; } 35% { translate: 6cqw; } 55% { translate: -4cqw; } 75% { translate: 3cqw; } }
+@keyframes fall { to { opacity: 0; translate: 0 110cqw; rotate: 9deg; scale: .8; } }
+@keyframes strike { from { clip-path: inset(0 100% 0 0); } to { clip-path: inset(0); } }
+@keyframes pop { from { scale: .4; opacity: 0; } }
+
+/* The word cards move like cards: dealt, turned upside down, or flipped over. */
+.game .cols span, .game .rows span { animation: 420ms calc(var(--i) * 45ms) cubic-bezier(.3, .9, .3, 1) backwards; }
+.dealt .cols span, .dealt .rows span { animation-name: appear; }
+.turned .cols span, .turned .rows span { animation-name: turnOver; }
+.flipped .cols span, .flipped .rows span { animation-name: flip; }
+@keyframes turnOver { from { transform: rotate(-180deg); opacity: 0; } }
+@keyframes flip { from { transform: perspective(20rem) rotateX(-180deg); opacity: 0; } }
 @keyframes appear { from { opacity: 0; translate: 0 .25rem; } }
 
 /* ---- a room ---- */
 .game { display: grid; gap: .9rem; padding: .6rem 1rem; padding-bottom: calc(1.5rem + env(safe-area-inset-bottom)); max-width: 34rem; margin: 0 auto; }
 .game header { display: grid; grid-template-columns: 1fr auto; align-items: center; column-gap: 1rem; }
 .game header h1 { font-size: 1rem; overflow-wrap: anywhere; }
+.game header button { padding-inline: .8rem; }
 .game header p { color: var(--quiet); font-size: .9rem; font-variant-numeric: tabular-nums; grid-row: 2; }
-.game header button { grid-area: 1 / 2 / 3; }
+.game header .line { grid-area: 1 / 2 / 3; }
 .panel { display: grid; gap: 1.5rem; align-content: start; }
 .panel h2 { font-size: 1.1rem; }
 .news { min-height: 1.45em; color: var(--quiet); animation: appear 260ms ease-out; margin-bottom: -.5rem; }
@@ -128,7 +152,7 @@ button.square:active:not(:disabled) { transform: none; }
 .panel .over h2 { font-size: 1.5rem; font-weight: 500; }
 .panel .over h2 b { font-size: 4.2rem; line-height: .95; font-weight: 800; font-stretch: 68%; letter-spacing: -.03em; }
 .misses { display: grid; gap: .7rem; } .misses b { font-weight: 700; } .misses b:first-child { font-size: 1.15rem; }
-.newGrid { align-items: center; } .newGrid p { margin: 0 auto 0 0; font-weight: 600; }
+.next { display: grid; gap: .5rem; } .next p { color: var(--quiet); } .next .line { align-items: center; gap: .9rem; }
 dialog { border: 0; border-radius: .5rem; background: var(--paper); color: inherit; padding: 0; width: min(25rem, calc(100vw - 2rem)); max-height: calc(100dvh - 2rem); animation: appear 200ms ease-out; }
 dialog::backdrop { background: #0a0e28a6; }
 .menu { display: grid; gap: 1.2rem; padding: 0 1.25rem 1.25rem; }
@@ -139,7 +163,6 @@ dialog::backdrop { background: #0a0e28a6; }
 .menu details, .leave { border-top: 1px solid var(--line); }
 .menu details { margin-bottom: -1.2rem; } .menu details p { margin-bottom: .7rem; }
 .leave { background: none; border-radius: 0; padding: .9rem 0 0; text-align: left; }
-.menu .newGrid + *, .menu div > .line { margin-top: .6rem; }
 summary { cursor: pointer; font-weight: 600; min-height: 2.75rem; padding: .6rem 0; }
 
 /* ---- start page ---- */
@@ -148,10 +171,13 @@ summary { cursor: pointer; font-weight: 600; min-height: 2.75rem; padding: .6rem
 .welcome form { display: grid; gap: 1.2rem; }
 .welcome label { display: grid; color: var(--quiet); font-size: .95rem; } .welcome input { color: var(--ink); }
 .welcome h2 { font-size: 1rem; }
+.roomLink { display: grid; gap: .5rem; justify-items: start; } .roomLink p:first-child { color: var(--quiet); font-size: .95rem; }
+.roomLink output { font-weight: 600; overflow-wrap: anywhere; }
+.welcome form > .primary { margin-top: .4rem; }
 .welcome li a { display: inline-block; padding: .5rem 0; }
 .example { --label: 5.8rem; --head: 3.8rem; }
 .example .square { aspect-ratio: 1.3; }
-.example .filled { animation-delay: 420ms; animation-fill-mode: backwards; }
+.example .filled { animation: land 460ms 420ms cubic-bezier(.2, 1.5, .4, 1) backwards; }
 
 .example .cols span { writing-mode: horizontal-tb; rotate: none; }
 @media (min-width: 600px) {
@@ -159,12 +185,11 @@ summary { cursor: pointer; font-weight: 600; min-height: 2.75rem; padding: .6rem
   .board:not(.example) .cols span { writing-mode: horizontal-tb; rotate: none; text-align: center; max-width: 96%; }
   .cols > div, .rows > div { font-size: 1.15rem; }
   .board:not(.example) small { font-size: 1.9rem; width: 1.3rem; }
-  .picks i { font-size: .95rem; }
 }
 @media (min-width: 860px) {
   .game { grid-template-columns: minmax(0, 1fr) minmax(19rem, 23rem); grid-template-rows: auto 1fr; gap: 1rem 3rem; padding: 1.25rem 2rem; max-width: min(96rem, calc((100dvh - 11.1rem) + 9.2rem + 30rem)); }
   .game header { grid-column: 1 / -1; grid-template-columns: auto 1fr auto; }
-  .game header p { grid-area: 1 / 2; } .game header button { grid-area: 1 / 3; }
+  .game header p { grid-area: 1 / 2; } .game header .line { grid-area: 1 / 3; }
   .panel { padding-top: 4.6rem; }
   .board:not(.example) { --label: 9.2rem; }
   .game .cols > div, .game .rows > div { font-size: 1.25rem; font-stretch: 88%; } .game .long { font-stretch: 76%; }
@@ -177,7 +202,7 @@ summary { cursor: pointer; font-weight: 600; min-height: 2.75rem; padding: .6rem
 /* A phone on its side: the grid fills the height, and the rest sits beside it. */
 @media (max-height: 520px) and (min-width: 600px) {
   .game { grid-template-columns: minmax(0, 1fr) minmax(0, 1fr); grid-template-rows: auto 1fr; max-width: none; gap: .4rem 1.5rem; padding: .5rem 1rem; }
-  .game header { grid-area: 1 / 2; grid-template-columns: 1fr auto; } .game header p { grid-area: 2 / 1; } .game header button { grid-area: 1 / 2 / 3; }
+  .game header { grid-area: 1 / 2; grid-template-columns: 1fr auto; } .game header p { grid-area: 2 / 1; } .game header .line { grid-area: 1 / 2 / 3; }
   .game > .board { grid-area: 1 / 1 / 3; --head: 3.3rem; --label: 6.8rem; align-self: start; }
   .game > .board small { font-size: 1.4rem; width: 1rem; }
   .tile b { font-size: 34cqw; }
@@ -185,4 +210,4 @@ summary { cursor: pointer; font-weight: 600; min-height: 2.75rem; padding: .6rem
   .game > .board .square { aspect-ratio: auto; height: calc((100dvh - 4.5rem) / var(--n)); }
   .panel { grid-area: 2 / 2; padding-top: 0; }
 }
-@media (prefers-reduced-motion: reduce) { *, *::before, *::after, ::backdrop { animation-duration: 1ms !important; animation-delay: 0s !important; transition-duration: 1ms !important; } .wrong::before { animation: none !important; } }
+@media (prefers-reduced-motion: reduce) { *, *::before, *::after, ::backdrop { animation-duration: 1ms !important; animation-delay: 0s !important; transition-duration: 1ms !important; } .lost { opacity: 0; } }

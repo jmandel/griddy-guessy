@@ -45,7 +45,8 @@ const choose = (p: Page, word: string) => p.locator('.clues button').filter({ ha
 async function guess(p: Page, word: string, square: string) {
   await choose(p, word);
   await p.locator(`[data-square=${square}]`).click();
-  await p.getByRole('button', { name: `Guess ${square}` }).click();
+  await p.getByRole('button', { name: `Lock in ${square}` }).waitFor();
+  await p.waitForTimeout(450); await p.locator(`[data-square=${square}]`).click(); // tapping it again locks it in
   await p.locator('.guessingClue').waitFor({ state: 'detached' });
 }
 /** `giver` gives a clue and `guesser` guesses it, unless it was filled in because both held the square. */
@@ -88,12 +89,12 @@ try {
   }
   await choose(cy, 'sandwich');
   const elsewhere = first === 'A1' ? 'B2' : 'A1';
-  await cy.locator(`[data-square=${elsewhere}]`).click(); await ana.getByText(`Cy picked ${elsewhere}`).waitFor(); check(true, 'Ana sees what people pick for her clue');
+  await cy.locator(`[data-square=${elsewhere}]`).click(); await ana.getByText(`Cy votes ${elsewhere}`).waitFor(); check(true, 'Ana sees the votes for her clue');
   await choose(ben, 'thunderstorm'); await ben.locator(`[data-square=${first}]`).click();
   for (const [p, n] of [[ana, 'phone'], [ben, 'laptop'], [cy, 'small-dark-large-text']] as const) { await p.waitForTimeout(250); await shot(p, `3-guessing-${n}`); await noSideways(p, n); }
   await cy.screenshot({ path: `${shots}3-small-full.png`, fullPage: true });
   await ben.getByRole('button', { name: 'Not now' }).click();
-  await cy.locator(`[data-square=${first}]`).click(); await cy.getByRole('button', { name: `Guess ${first}` }).click();
+  await cy.locator(`[data-square=${first}]`).click(); await cy.getByRole('button', { name: `Lock in ${first}` }).click();
   await ana.locator(`[data-square=${first}]`).getByText('sandwich').waitFor();
   check((await mySquare(ana)) !== first, 'a right guess fills the square, and Ana gets another');
   await guess(ben, 'thunderstorm', (await mySquare(cy))!);
@@ -111,7 +112,7 @@ try {
   check(score === '24 of 25 right', `the game reaches its end without Cy: ${score}`);
   check((await ana.locator('.missed > span').textContent()) === missed, 'the end shows where the missed clue belonged');
   await ana.waitForTimeout(400); await shot(ana, '5-over-phone'); await shot(ben, '5-over-laptop');
-  await ben.getByRole('button', { name: 'New 4 by 4 grid' }).click();
+  await ben.getByRole('button', { name: 'Play 4 by 4' }).click();
   await ana.waitForFunction(() => document.querySelectorAll('.game .square').length === 16);
   check(true, 'a new grid of another size reaches everyone');
   await ana.getByRole('button', { name: 'Menu' }).click(); await ana.waitForTimeout(200); await shot(ana, '6-menu');

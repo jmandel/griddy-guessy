@@ -1,6 +1,6 @@
 import { describe, expect, test } from 'bun:test';
 import { AWAY_AFTER, LEFT_AFTER, MAX_PLAYERS, isOver, label, newRoom, nextChange, openSquares, step, viewFor, type Event, type Square, type State } from './game.ts';
-import { CARDS } from './words.ts';
+import { CARDS, wordShown } from './cards.ts';
 
 /** A room being played: players are known by name, and time is a number. */
 class Room {
@@ -302,15 +302,55 @@ describe('the end, and a new grid', () => {
     const r = new Room().join('Ana', 'Ben');
     const press = (id: string): Event => ({ type: 'newGrid', id, round: 1, size: 5 });
     r.do(press('Ana')).do(press('Ben'));
-    expect([r.state.round, r.refused]).toEqual([2, 'Someone already dealt a new grid.']);
+    expect([r.state.round, r.refused]).toEqual([2, 'Someone already started a new grid.']);
   });
 
-  test('a room can be played for a very long time', () => {
+});
+
+describe('the word cards', () => {
+  const words = (r: Room) => [...r.state.rows, ...r.state.cols];
+  const places = (r: Room) => r.state.cards.map((c) => c.card);
+
+  test('a card gives its four words: as laid, upside down, flipped, upside down again', () => {
+    const { front, back } = CARDS[3]!;
+    const shown = (first: number) => [0, 1, 2, 3].map((turn) => wordShown({ card: 3, first }, turn));
+    expect(shown(0)).toEqual([front[0], front[1], back[0], back[1]]);
+    expect(shown(1)).toEqual([front[1], front[0], back[1], back[0]]);
+    expect(shown(2)).toEqual([back[0], back[1], front[0], front[1]]);
+    expect(shown(3)).toEqual([back[1], back[0], front[1], front[0]]);
+  });
+
+  test('the same cards stay in their places for four grids, then new ones are dealt', () => {
     const r = new Room().join('Ana');
-    for (let i = 0; i < 200; i++) {
-      const words = [...r.newGrid('Ana').state.rows, ...r.state.cols];
-      expect(new Set(words.map((w) => CARDS.findIndex((card) => card.includes(w)))).size).toBe(10); // each from its own card
-    }
+    const first = places(r), seen = [words(r)];
+    for (let i = 0; i < 3; i++) { r.newGrid('Ana'); expect(places(r)).toEqual(first); seen.push(words(r)); }
+    first.forEach((card, place) => {
+      const { front, back } = CARDS[card]!;
+      expect(seen.map((w) => w[place]!).sort()).toEqual([...front, ...back].sort());
+    });
+    r.newGrid('Ana');
+    for (const card of places(r)) expect(first).not.toContain(card);
+  });
+
+  test('the whole box is played, twenty grids without a repeated word, before it is shuffled', () => {
+    const r = new Room().join('Ana');
+    const seen = new Set(words(r));
+    for (let i = 1; i < 20; i++) { r.newGrid('Ana'); for (const w of words(r)) seen.add(w); }
+    expect(seen.size).toBe(200);
+    expect(new Set(places(r.newGrid('Ana'))).size).toBe(10);
+  });
+
+  test('another grid size needs another number of cards, so they are dealt again', () => {
+    const r = new Room().join('Ana');
+    const before = places(r);
+    r.newGrid('Ana', 4);
+    expect([places(r).length, r.see('Ana').turn]).toEqual([8, 0]);
+    for (const card of places(r)) expect(before).not.toContain(card);
+  });
+
+  test('every card in the box has four different words, and none is on two cards', () => {
+    expect(CARDS.length).toBe(50);
+    expect(new Set(CARDS.flatMap((c) => [...c.front, ...c.back])).size).toBe(200);
   });
 });
 
