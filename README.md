@@ -31,5 +31,5 @@ bun run play     # a whole game with three players in real browsers; screenshots
 
 ## Deploying
 
-- One machine for everything: `scripts/deploy-vm.sh <host>`. It is at https://griddy-guessy.exe.xyz now.
-- Page on GitHub Pages and rooms on Fly: `.github/workflows/pages.yml` and `scripts/deploy-fly.sh`. The Fly machine sleeps when nobody is connected.
+- The page is on GitHub Pages (https://joshuamandel.com/griddy-guessy/), published by `.github/workflows/pages.yml` on every push. The rooms are on Fly (`scripts/deploy-fly.sh`). The Fly machine sleeps when nobody is connected.
+- `scripts/deploy-vm.sh <host>` puts both on one ordinary machine instead.

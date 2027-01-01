@@ -51,14 +51,17 @@ async function guess(p: Page, word: string, square: string) {
 /** `giver` gives a clue and `guesser` guesses it, unless it was filled in because both held the square. */
 async function turn(giver: Page, guesser: Page, word: string, wrong: boolean) {
   const square = (await mySquare(giver))!;
+  let guessed = false;
   await giver.getByLabel('Your clue').fill(word); await giver.getByRole('button', { name: 'Give clue' }).click();
   await guesser.locator('.clues button b, .filled > span').filter({ hasText: new RegExp(`^${word}$`) }).first().waitFor({ timeout: 70_000 });
   if (await guesser.locator('.clues button').filter({ hasText: word }).count()) {
     const held = await mySquare(guesser);
+    guessed = true;
     await guess(guesser, word, wrong ? (await guesser.locator(`.square:not(:has(.filled)):not([data-square=${square}], [data-square=${held}])`).first().getAttribute('data-square'))! : square);
   }
   // Until the giver's own page has caught up, too.
   await giver.waitForFunction((was) => document.querySelector('.over, p.mine') || ![was, undefined].includes(document.querySelector<HTMLElement>('.square.yours')?.dataset.square), square);
+  return guessed;
 }
 const noSideways = async (p: Page, what: string) => { check(await p.evaluate(() => { const b = document.querySelector('.game > .board')!.getBoundingClientRect(), s = document.querySelector('.squares')!.getBoundingClientRect(); return s.width > b.width * .5 && Math.abs(s.right - b.right) < 2; }), `${what}: the squares fill their side of the grid`); check(await p.evaluate(() => document.documentElement.scrollWidth <= innerWidth), `${what} does not scroll sideways`); };
 
@@ -102,10 +105,11 @@ try {
 
   // Cy vanishes, and the other two play on to the end, with one wrong guess.
   await cy.context().close();
-  for (let i = 0; !(await ana.locator('.over').count()); i++) await turn(ana, ben, `clue${i}`, i === 1);
+  let missed = '';
+  for (let i = 0; !(await ana.locator('.over').count()); i++) if (await turn(ana, ben, `clue${i}`, !missed)) missed ||= `clue${i}`;
   const score = await ben.locator('.over h2').textContent();
   check(score === '24 of 25 right', `the game reaches its end without Cy: ${score}`);
-  check((await ana.locator('.missed > span').textContent()) === 'clue1', 'the end shows where the missed clue belonged');
+  check((await ana.locator('.missed > span').textContent()) === missed, 'the end shows where the missed clue belonged');
   await ana.waitForTimeout(400); await shot(ana, '5-over-phone'); await shot(ben, '5-over-laptop');
   await ben.getByRole('button', { name: 'New 4 by 4 grid' }).click();
   await ana.waitForFunction(() => document.querySelectorAll('.game .square').length === 16);
