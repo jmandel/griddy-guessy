@@ -152,7 +152,7 @@ function handle(s: State, e: Event, now: number): string | undefined {
       const mine = s.clue?.by === e.id ? s.clue : null;
       if (e.square !== (mine?.square ?? me.square)) return 'That square is no longer yours.';
       if (s.clue && !mine) return `${s.clue.name}’s clue has to be guessed first.`;
-      const why = whyNotClue(s, e.square, e.word);
+      const why = whyNotClue(s, s.guesses, e.square, e.word);
       if (why) return why;
       if (mine) {
         if (mine.word === word) return;
@@ -225,12 +225,15 @@ function join(s: State, id: PlayerId, rawName: string, now: number): string | un
   }
 }
 
-/** What is wrong with a clue, if anything. */
-export function whyNotClue(grid: { size: number; rows: string[]; cols: string[] }, square: Square, text: string): string | undefined {
+/** What is wrong with a clue, if anything. `used` are the clues already
+ *  guessed in this grid. */
+export function whyNotClue(grid: { size: number; rows: string[]; cols: string[] }, used: { word: string }[], square: Square, text: string): string | undefined {
   const word = tidy(text, MAX_WORD);
   if (!word) return 'Type a clue first.';
   if (word.includes(' ')) return 'A clue is one word.';
-  if (wordsOf(grid, square).some((w) => w.toLowerCase() === word.toLowerCase())) return 'The clue can’t be one of the two words themselves.';
+  const same = (w: string) => w.toLowerCase() === word.toLowerCase();
+  if (wordsOf(grid, square).some(same)) return 'The clue can’t be one of the two words themselves.';
+  if (used.some((g) => same(g.word))) return `“${word}” has already been a clue in this grid.`;
 }
 
 function whyNotGuess(s: State, id: PlayerId, clueId: number, square: Square | null): string | undefined {

@@ -197,7 +197,7 @@ function MyCard({ view, send, changing, setChanging }: { view: View; send: Props
   const [a, b] = wordsOf(view, square), wait = !!view.clue && !given;
   if (given && !changing) return null; // it is on the table, with the others
   return (
-    <form class="mine" onSubmit={(e) => { e.preventDefault(); const why = wait ? `${view.clue!.name}’s clue has to be guessed first.` : whyNotClue(view, square, word); setProblem(why); if (why) return; before.current.sent = true; send({ type: 'clue', square, word }); if (given?.word === word.trim()) setChanging(false); }}>
+    <form class="mine" onSubmit={(e) => { e.preventDefault(); const why = wait ? `${view.clue!.name}’s clue has to be guessed first.` : whyNotClue(view, [...view.solved, ...view.missed], square, word); setProblem(why); if (why) return; before.current.sent = true; send({ type: 'clue', square, word }); if (given?.word === word.trim()) setChanging(false); }}>
       <h2><small>Your square</small><span><b>{label(view, square)}</b> <mark class="across">{a}</mark> and <mark class="down">{b}</mark></span></h2>
       <div class="line">
         <input ref={input} value={word} onInput={(e) => { before.current.sent = false; setProblem(undefined); setWord(e.currentTarget.value); }} maxLength={MAX_WORD} placeholder="One word" aria-label="Your clue" autocomplete="off" autocapitalize="off" enterkeyhint="send" />
@@ -273,7 +273,7 @@ function Menu({ room, view, send, rename, leaveForGood, close }: Pick<Props, 'ro
         {!view.over && <NewGrid view={view} send={send} done={close} />}
         <details>
           <summary>How to play</summary>
-          <p>You hold one secret square of the grid. Give a one-word clue that fits both the row word and the column word. Don’t use the words themselves.</p>
+          <p>You hold one secret square of the grid. Give a one-word clue that fits both the row word and the column word. Don’t use the words themselves, or a clue that has already been used in this grid.</p>
           <p>There is one clue on the table at a time, and anyone else can guess it. You can write yours meanwhile. Tap a square to vote for it, and everyone sees your name there. Talk it over. Then anyone can tap their square a second time to lock it in for the whole table. Each clue gets one guess, and a wrong one loses that square.</p>
           <p>Someone else may hold the same square as you. Whoever gives a clue first takes it. Anyone else who had it gets a new square, and sits that clue out because they know the answer.</p>
           <p>You get a new square as soon as your clue is guessed. There are no turns: anyone can give the next clue. People can come and go at any time, and the game ends when every square has had its guess.</p>

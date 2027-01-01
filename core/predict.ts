@@ -14,7 +14,7 @@ export function predict(view: View, m: ToServer): View {
   }
   if (m.type === 'clue') {
     const word = tidy(m.word, MAX_WORD), square = clue?.mine ? clue.square : clue ? null : view.me.square;
-    if (square === null || m.square !== square || whyNotClue(view, square, word) || clue?.word === word) return view;
+    if (square === null || m.square !== square || whyNotClue(view, [...view.solved, ...view.missed], square, word) || clue?.word === word) return view;
     if (clue) return { ...view, clue: { ...clue, word, was: clue.word, picks: [] } };
     return {
       ...view,

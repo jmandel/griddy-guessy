@@ -115,6 +115,8 @@ try {
   check((await mySquare(ana)) !== first, 'a right guess fills the square, and Ana gets another');
   check((await cy.getByLabel('Your clue').inputValue()) === 'thunderstorm', 'the clue Cy was writing is still there');
   await cy.getByRole('button', { name: 'Give clue' }).click(); await guess(ben, 'thunderstorm', cys!);
+  await ana.getByLabel('Your clue').fill('Sandwich'); await ana.getByRole('button', { name: 'Give clue' }).click(); await ana.getByText('has already been a clue in this grid').waitFor();
+  check((await ana.getByLabel('Your clue').inputValue()) === 'Sandwich', 'a clue cannot be repeated in the same grid, and what was typed stays to be changed');
   await giveClue(ana, 'mistake'); await ana.getByRole('button', { name: 'Take it back' }).click(); await ben.getByText('Ana took back the clue').waitFor();
   check(!(await ben.locator('.clue').count()), 'a clue can be taken back');
 

@@ -19,7 +19,8 @@ class Room {
   join(...names: string[]) { for (const name of names) this.do({ type: 'join', id: name, name }); return this; }
   drop(id: string) { return this.do({ type: 'disconnect', id }); }
   leave(id: string) { return this.do({ type: 'leave', id }); }
-  clue(id: string, word = `from-${id}`) { return this.do({ type: 'clue', id, word, square: this.holds(id) ?? this.clueBy(id)?.square ?? 0 }); }
+  /** (Each clue needs a new word.) */
+  clue(id: string, word = this.state.guesses.length ? `from-${id}-${this.state.guesses.length}` : `from-${id}`) { return this.do({ type: 'clue', id, word, square: this.holds(id) ?? this.clueBy(id)?.square ?? 0 }); }
   /** `id` guesses the clue `by` gave: its own square, or a wrong one. */
   guess(id: string, by: string, right = true) {
     const c = this.clueBy(by);
@@ -143,9 +144,9 @@ describe('clues and guesses', () => {
   test('a filled square cannot be guessed or picked again', () => {
     const r = new Room().join('Ana', 'Ben').clue('Ana').guess('Ben', 'Ana');
     const filled = r.see('Ben').solved[0]!.square;
-    r.clue('Ana');
+    r.clue('Ana', 'again');
     const clue = r.clueBy('Ana').id;
-    expect(r.do({ type: 'guess', id: 'Ben', clue, word: 'from-Ana', square: filled }).refused).toContain('already filled');
+    expect(r.do({ type: 'guess', id: 'Ben', clue, word: 'again', square: filled }).refused).toContain('already filled');
     expect(r.do({ type: 'pick', id: 'Ben', clue, square: filled }).refused).toContain('already filled');
     expect(r.do({ type: 'guess', id: 'Ben', clue, word: 'from-Ana', square: 99 }).refused).toBeDefined();
   });
@@ -174,6 +175,18 @@ describe('clues and guesses', () => {
     expect(r.clue('Ana', 'two words').refused).toBe('A clue is one word.');
     for (const w of [r.state.rows[1]!, r.state.cols[2]!]) if (!w.includes(' ')) expect(r.clue('Ana', w.toUpperCase()).refused).toContain('can’t be one of the two words');
     expect(r.clue('Ana', ' fine ').clueBy('Ana').word).toBe('fine');
+  });
+
+  test('a clue is not used twice in one grid, whether it was guessed right or wrong', () => {
+    const r = new Room().join('Ana', 'Ben').give(4, 'Ana').give(5, 'Ben').clue('Ana', 'salty').guess('Ben', 'Ana');
+    expect(r.clue('Ben', 'Salty').refused).toBe('“Salty” has already been a clue in this grid.');
+    r.clue('Ben', 'briny').guess('Ana', 'Ben', false);
+    expect(r.clue('Ana', 'briny').refused).toContain('already been a clue');
+    r.clue('Ana', 'fishy');
+    expect(r.clue('Ana', 'salty').refused).toContain('already been a clue'); // nor by changing to it
+    r.takeBack('Ana');
+    expect(r.clue('Ana', 'fishy').refused).toBeUndefined(); // it was never guessed
+    expect(r.newGrid('Ben').clue('Ana', 'salty').refused).toBeUndefined();
   });
 
   test('nobody can spend a guess on a square they hold themselves', () => {
