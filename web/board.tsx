@@ -10,8 +10,7 @@ const longestWord = (text: string) => Math.max(...text.split(/[\s-]+/).map((w) =
 /** A played card: its coordinate, large, and the clue as large as fits
  *  (`--w` is the word's measured width in ems). */
 export function Tile({ name, word, missed, lost }: { name: string; word: string; missed?: boolean; lost?: boolean }) {
-  const [, again] = useReducer((n: number) => n + 1, 0);
-  useEffect(() => { if (document.fonts.status !== 'loaded') void document.fonts.ready.then(() => again(0)); }, []);
+  useFonts();
   const stretch = longestWord(word) >= 9 ? 62 : 75;
   return (
     <span class={`tile ${missed ? 'missed' : lost ? 'lost' : 'filled'}`}>
@@ -19,6 +18,19 @@ export function Tile({ name, word, missed, lost }: { name: string; word: string;
       <span style={{ fontStretch: `${stretch}%`, '--w': measure(word, stretch).toFixed(3) }}>{word}</span>
     </span>
   );
+}
+
+/** A word beside the grid, as large as there is room for. */
+function Word({ text }: { text: string }) {
+  const stretch = longestWord(text) >= 9 ? 66 : 80, parts = text.split(' ');
+  const width = Math.max(...parts.map((w) => measure(w, stretch)));
+  return <span class={parts.length > 1 ? 'two' : ''} style={{ fontStretch: `${stretch}%`, '--w': width.toFixed(3), '--whole': (parts.length > 1 ? measure(text, stretch) : width).toFixed(3) }}>{text}</span>;
+}
+
+/** Draw again once the fonts are here, because text is measured to fit. */
+function useFonts() {
+  const [, again] = useReducer((n: number) => n + 1, 0);
+  useEffect(() => { if (document.fonts.status !== 'loaded') void document.fonts.ready.then(() => again(0)); }, []);
 }
 
 const widths = new Map<string, number>();
@@ -54,11 +66,11 @@ export function Board({ rows, cols, crossing, turn = 0, class: cls = '', childre
   const arriving = crossing !== null && !was.current.shown;
   useEffect(() => { was.current = { at, shown: crossing !== null }; });
   const lines = Array.from({ length: size + 1 }, (_, i) => `M0 ${i}H${size}M${i} 0V${size}`).join('');
-  const word = (w: string) => <span class={longestWord(w) >= 11 ? 'long' : ''}>{w}</span>;
+  useFonts();
   return (
     <div class={`board ${['dealt', 'turned', 'flipped', 'turned'][turn]} ${crossing === null ? 'plain' : arriving ? 'bandsArrive' : ''} ${cls}`} style={{ '--n': size, '--r': Math.floor(at / size), '--c': at % size }}>
-      <div class="cols">{cols.map((w, i) => <div key={w} style={{ '--i': i }}>{word(w)}<small>{'ABCDE'[i]}</small></div>)}</div>
-      <div class="rows">{rows.map((w, i) => <div key={w} style={{ '--i': i }}><small>{i + 1}</small>{word(w)}</div>)}</div>
+      <div class="cols">{cols.map((w, i) => <div key={w} style={{ '--i': i }}><Word text={w} /><small>{'ABCDE'[i]}</small></div>)}</div>
+      <div class="rows">{rows.map((w, i) => <div key={w} style={{ '--i': i }}><small>{i + 1}</small><Word text={w} /></div>)}</div>
       <div class="squares">
         <svg viewBox={`0 0 ${size} ${size}`} preserveAspectRatio="none" aria-hidden="true"><path d={lines} /></svg>
         <i class="band across" /><i class="band down" /><i class="band cross" />
