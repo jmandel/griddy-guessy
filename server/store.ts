@@ -41,10 +41,12 @@ const SCHEMA = `
   CREATE TABLE IF NOT EXISTS facts (grid INTEGER NOT NULL REFERENCES grids (id), n INTEGER NOT NULL, at INTEGER NOT NULL, fact TEXT NOT NULL, PRIMARY KEY (grid, n)) WITHOUT ROWID;
 `;
 
+export const databaseFile = (dir: string) => join(dir, 'griddy.sqlite');
+
 export function sqliteStore(dir: string): Store & { close(): void; forgetRooms(olderThan: number): void } {
   mkdirSync(dir, { recursive: true });
-  const db = new Database(join(dir, 'griddy.sqlite'), { create: true, strict: true });
-  db.exec('PRAGMA journal_mode = WAL; PRAGMA synchronous = NORMAL;');
+  const db = new Database(databaseFile(dir), { create: true, strict: true });
+  db.exec('PRAGMA journal_mode = WAL; PRAGMA synchronous = NORMAL; PRAGMA busy_timeout = 5000;');
   db.exec(SCHEMA);
 
   const q = {

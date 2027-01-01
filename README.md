@@ -37,5 +37,27 @@ bun run play     # a whole game with three players in real browsers; screenshots
 
 ## Deploying
 
-- The page is on GitHub Pages (https://joshuamandel.com/griddy-guessy/), published by `.github/workflows/pages.yml` on every push. The rooms are on Fly (`scripts/deploy-fly.sh`). The Fly machine sleeps when nobody is connected.
-- `scripts/deploy-vm.sh <host>` puts both on one ordinary machine instead.
+The server is one program with one folder of data, and needs nothing from any particular host. The page is plain files, served by the same program or from anywhere else.
+
+- **Any host with containers:** `bun run image`, then `docker run -p 8080:8080 -v games:/data griddy-guessy`.
+- **Any Linux machine over ssh:** `scripts/deploy-vm.sh <host>`.
+- **As it runs now:** the page on GitHub Pages (https://joshuamandel.com/griddy-guessy/), published by `.github/workflows/pages.yml` on every push, and the rooms on Fly (`scripts/deploy-fly.sh`). The Fly machine sleeps when nobody is connected.
+
+If the page is served from a different address than the rooms, build it with `GAME_SERVER=wss://rooms.example.org` and give the server `ORIGINS=https://page.example.org`.
+
+### Backup
+
+Optional, and off unless a bucket is named. When it is on, [Litestream](https://litestream.io) copies every move to an S3-compatible bucket within a second or so, and a machine that starts with no data fetches it from there. Any state of the last 30 days can be restored. If the bucket can't be reached, play goes on and the backup catches up later; `/healthz` says `"backup":"behind"` meanwhile.
+
+It is turned on by setting `BUCKET_NAME`, and off by removing it. The other settings are the usual ones for S3:
+
+| | Cloudflare R2 | Amazon S3 | Fly (Tigris) |
+|---|---|---|---|
+| `BUCKET_NAME` | yours | yours | set by `fly storage create` |
+| `AWS_ACCESS_KEY_ID`, `AWS_SECRET_ACCESS_KEY` | an R2 API token | an access key | set for you |
+| `AWS_ENDPOINT_URL_S3` | `https://<account>.r2.cloudflarestorage.com` | not needed | set for you |
+| `AWS_REGION` | `auto` | the bucket's | set for you |
+
+Use a bucket, or a `BACKUP_PATH` in one, for one server only. Two servers writing to the same place spoil it.
+
+`bun run test:backup` tries all this against a real S3 server in Docker: losing the machine, stopping straight after a move, a frozen machine, and a bucket that is out of reach. Only that server and Fly's Tigris have been tried so far.

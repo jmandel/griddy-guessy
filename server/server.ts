@@ -21,6 +21,8 @@ export interface Config {
   /** Where a new room's luck comes from (tests choose). */
   seed?: () => number;
   clock?: Clock;
+  /** How the off-machine copy is doing, for /healthz. */
+  backup?: () => string;
 }
 
 interface Data { room: string; address: string; id: string | null; connection: Connection; allowance: number; allowanceAt: number; playedAt: number; moves: number }
@@ -30,7 +32,7 @@ const PER_SECOND = 10, BURST = 40;
 /** The public id of a device's secret token. */
 const idOf = (room: string, token: string) => createHash('sha256').update(`${room}\n${token}`).digest('hex').slice(0, 16);
 
-export function serve({ port, store, origins, webDir, maxConnections = 500, maxPerAddress = 40, idleMs = 30 * 60_000, clock = realClock, seed }: Config) {
+export function serve({ port, store, origins, webDir, maxConnections = 500, maxPerAddress = 40, idleMs = 30 * 60_000, clock = realClock, seed, backup = () => 'off' }: Config) {
   const rooms = new Rooms(store, clock, seed);
   const open = new Set<ServerWebSocket<Data>>();
   const perAddress = new Map<string, number>();
@@ -46,7 +48,7 @@ export function serve({ port, store, origins, webDir, maxConnections = 500, maxP
     port,
     async fetch(req, server) {
       const url = new URL(req.url);
-      if (url.pathname === '/healthz') return Response.json({ ok: true, connections: open.size, rooms: rooms.count });
+      if (url.pathname === '/healthz') return Response.json({ ok: true, connections: open.size, rooms: rooms.count, backup: backup() });
       if (url.pathname === '/play') {
         if (!mayConnect(req, url)) return new Response('This page may not connect here.', { status: 403 });
         const room = roomName(url.searchParams.get('room') ?? '');

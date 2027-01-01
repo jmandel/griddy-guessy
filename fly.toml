@@ -1,9 +1,9 @@
 app = "griddy-guessy"
 primary_region = "iad"
+# Time to send the last moves to the bucket before stopping.
+kill_timeout = "20s"
 
 [env]
-  PORT = "8080"
-  DATA_DIR = "/data"
   ORIGINS = "https://joshuamandel.com"
 
 [mounts]
