@@ -126,7 +126,7 @@ try {
   check((await mySquare(ana)) === square && (await ben.locator('.people').textContent()) === before, 'a reload keeps the square, and the others see no change');
 
   // Cy vanishes, and the other two play on to the end, with one wrong guess.
-  await cy.context().close(); await wait(6000);
+  await cy.context().close(); await (server ? wait(6000) : Bun.sleep(6000)); // (until he counts as away, or the others may be dealt the same square)
   let missed = '';
   for (let i = 0; !(await ana.locator('.over').count()); i++) if (await turn(ana, ben, `clue${i}`, !missed)) missed ||= `clue${i}`;
   const score = await ben.locator('.over h2').textContent();

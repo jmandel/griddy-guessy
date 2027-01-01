@@ -1,13 +1,13 @@
 // The real server with real WebSockets: what the core can't show by itself.
 import { afterEach, expect, test } from 'bun:test';
-import { mkdtempSync, rmSync } from 'node:fs';
+import { copyFileSync, mkdtempSync, readFileSync, readdirSync, rmSync, writeFileSync } from 'node:fs';
 import { tmpdir } from 'node:os';
 import { join } from 'node:path';
-import { AWAY_AFTER, type View } from '../core/game.ts';
+import { AWAY_AFTER, newRoom, step, viewFor, type View } from '../core/game.ts';
 import { CLOSED_IDLE, CLOSED_LEFT, VERSION, roomName, type Sent, type ToServer } from '../core/protocol.ts';
 import { TestClock } from './clock.ts';
 import { serve, type Config } from './server.ts';
-import { fileStore } from './store.ts';
+import { FORMAT, fileStore } from './store.ts';
 
 const ORIGIN = 'https://example.org';
 const cleanup: (() => unknown)[] = [];
@@ -122,6 +122,41 @@ test('the game goes on when it cannot be saved', async () => {
   await until(() => ben.view?.players.length === 2 && ana.view);
   ana.clue('salty');
   await until(() => ben.view!.clue || ben.view!.solved.length);
+});
+
+const FIELDS = {
+  guesses: ['clue', 'guess', 'guesser', 'name', 'square', 'word'],
+  players: ['goneSince', 'name', 'square'],
+  clue: ['by', 'id', 'knew', 'name', 'picks', 'square', 'was', 'word'],
+};
+test('a game saved by any earlier version carries on', () => {
+  const saves = new URL('./saves/', import.meta.url).pathname;
+  const formats = readdirSync(saves).map((f) => parseInt(f)).sort();
+  expect(formats.at(-1)).toBe(FORMAT); // a new format needs its own example here
+  for (const format of formats) {
+    const dir = mkdtempSync(join(tmpdir(), 'griddy-'));
+    cleanup.push(() => rmSync(dir, { recursive: true }));
+    copyFileSync(`${saves}${format}.json`, join(dir, 'old.json'));
+    const s = fileStore(dir).load('old')!;
+    expect([s.rows, s.guesses.map((g) => g.word), Object.values(s.players).map((p) => p.name)]).toEqual([['avocado', 'suitcase', 'president', 'mountain'], ['salty'], ['Ana', 'Ben']]);
+    // A changed State needs a new format, an upgrade and an example.
+    expect(Object.keys(s).sort()).toEqual(Object.keys(newRoom(1)).sort());
+    for (const [k, example] of [['guesses', s.guesses[0]], ['players', s.players.ana], ['clue', s.clue]] as const) expect({ [k]: Object.keys(example!).sort() }).toEqual({ [k]: FIELDS[k] });
+    expect(viewFor(s, 'ana', 1)!.clue!.word).toBe('sunny');
+    const { refused } = step(s, { type: 'guess', id: 'ben', clue: s.clue!.id, word: 'sunny', square: s.clue!.square }, 1);
+    expect(refused).toBeUndefined();
+  }
+});
+
+test('a save that cannot be read is set aside, not written over', () => {
+  const dir = mkdtempSync(join(tmpdir(), 'griddy-'));
+  const log = console.error; console.error = () => {};
+  cleanup.push(() => { console.error = log; }, () => rmSync(dir, { recursive: true }));
+  for (const bad of ['{"format":999,"state":{}}', 'half a fi']) {
+    writeFileSync(join(dir, 'den.json'), bad);
+    expect(fileStore(dir).load('den')).toBeNull();
+    expect(readdirSync(dir).some((f) => f.startsWith('den.unread-') && readFileSync(join(dir, f), 'utf8') === bad)).toBe(true);
+  }
 });
 
 test('leaving for good is seen by the others at once, and can be done without joining first', async () => {
