@@ -74,6 +74,12 @@ try {
   const cy = await open('Cy', { width: 360, height: 640 }, { rem: 21, dark: true }); await join_(cy, 'Cy');
   const ben = await open('Ben', { width: 1280, height: 800 }); await join_(ben, 'Ben');
   await ana.getByText('Ben is thinking').waitFor();
+  // On a deployed site the squares are random: start the next grid until all three differ.
+  while (process.env.URL && new Set([await mySquare(ana), await mySquare(ben), await mySquare(cy)]).size < 3) {
+    const words = await cy.locator('.rows').textContent();
+    await ana.getByRole('button', { name: 'Menu' }).click(); await ana.getByRole('button', { name: 'Next grid' }).click(); await ana.getByRole('button', { name: 'Start the next grid' }).click();
+    for (const p of [ana, ben, cy]) await p.waitForFunction((was) => document.querySelector('.game .rows')!.textContent !== was, words);
+  }
   const first = (await mySquare(ana))!;
   if (!process.env.URL) check((await mySquare(ben)) === first, 'Ana and Ben happen to hold the same square');
   if (!process.env.URL) await ben.getByLabel('Your clue').pressSequentially('sand');

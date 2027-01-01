@@ -212,8 +212,8 @@ describe('holding the same square', () => {
     for (const id of ['Ana', 'Ben']) expect(openSquares(r.state)).toContain(r.holds(id)!);
   });
 
-  test('the same goes once the only person who could guess has left', () => {
-    const r = same().clue('Ana').drop('Cy').wait(LEFT_AFTER - 1);
+  test('the same goes as soon as the only person who could guess is away', () => {
+    const r = same().clue('Ana').drop('Cy').wait(AWAY_AFTER - 1);
     expect(r.see('Ana').clues.length).toBe(1);
     expect(r.wait(1).see('Ana').solved.length).toBe(1);
   });
@@ -262,7 +262,9 @@ describe('leaving', () => {
   });
 
   test('someone who is gone never holds up the game', () => {
-    const r = new Room().join('Ana', 'Ben', 'Cy', 'Dee').drop('Cy').drop('Dee').playDownTo(0, 'Ana', 'Ben');
+    const r = new Room().join('Ana', 'Ben', 'Cy', 'Dee').drop('Cy').drop('Dee').wait(AWAY_AFTER);
+    while (!isOver(r.state)) { r.clue('Ana'); if (r.clueBy('Ana')) r.guess('Ben', 'Ana'); }
+    expect(r.now).toBe(1_000_000 + AWAY_AFTER); // nobody had to wait for them to leave
     expect(isOver(r.state)).toBe(true);
   });
 
@@ -387,6 +389,48 @@ describe('always', () => {
         else expect(open).toContain(p.square!);
       }
     });
+  });
+
+  /** Moves that someone who is here could make now: give a clue, or guess one. */
+  const moves = ({ players, clues }: State) => Object.entries(players).filter(([, p]) => p.goneSince === null).flatMap(([id, p]) => [
+    ...(p.square !== null ? ['clue'] : []),
+    ...clues.filter((c) => c.by !== id && !c.knew.includes(id)).map(() => 'guess'),
+  ]);
+
+  test('nobody is ever stuck: with two people here, one of them always has a move', () => {
+    let seen = 0;
+    for (let seed = 1; seed <= 400; seed++) chaos(seed, 150, (r) => {
+      // Once anyone who has just dropped off counts as away.
+      const s = structuredClone(r.state);
+      const later = step(s, { type: 'tick' }, r.now + AWAY_AFTER).state;
+      const here = Object.values(later.players).filter((p) => p.goneSince === null).length;
+      if (isOver(later) || here < 2) return;
+      seen++;
+      expect(moves(later)).not.toBeEmpty();
+    });
+    expect(seen).toBeGreaterThan(10_000);
+  });
+
+  test('alone, you have a move too, until your own clue is all that is left to do', () => {
+    for (let seed = 1; seed <= 200; seed++) chaos(seed, 150, ({ state, now }) => {
+      const s = step(state, { type: 'tick' }, now + AWAY_AFTER).state;
+      const here = Object.entries(s.players).filter(([, p]) => p.goneSince === null);
+      if (isOver(s) || here.length !== 1 || s.clues.some((c) => c.by === here[0]![0])) return;
+      expect(moves(s)).not.toBeEmpty();
+    });
+  });
+
+  test('every clue and guess brings the end nearer, and nothing takes it further away', () => {
+    const toGo = (s: State) => 2 * openSquares(s).length + s.clues.length;
+    for (let seed = 1; seed <= 150; seed++) {
+      let before = { round: 0, toGo: 0, done: 0 };
+      chaos(seed, 200, ({ state: s }) => {
+        const now = { round: s.round, toGo: toGo(s), done: s.clues.length + 2 * s.guesses.length };
+        if (now.round === before.round) expect(now.toGo).toBeLessThanOrEqual(before.toGo);
+        expect(now.toGo + now.done).toBe(2 * s.size ** 2);
+        before = now;
+      });
+    }
   });
 
   test('whatever happened, whoever is here can play to the end', () => {

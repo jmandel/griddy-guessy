@@ -12,6 +12,7 @@ A room is a link. Anyone who opens it is playing, and can leave at any time.
 - There are no turns. The game is over when every square has had its guess.
 - The word cards are two-sided, with two words on each side. They stay in their places for four grids: as laid, turned upside down, flipped over, and turned again. Then new cards are dealt. The box of 50 gives twenty 5 by 5 grids with no word repeated.
 - A player who disconnects shows as away after 5 seconds and has left after a minute. Coming back sooner, they still hold their square. Nobody's absence holds up the others.
+- The game can't get stuck. While two people are here, one of them always has a move, and every clue or guess brings the end nearer. `core/game.test.ts` checks both over random games.
 
 ## How it is built
 

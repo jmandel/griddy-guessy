@@ -27,7 +27,8 @@ class Room {
     const { state, refused } = step(this.state, event, now);
     if (refused) return refused;
     this.state = state;
-    this.store.save(this.name, state);
+    // A full disk costs the save, never the game.
+    try { this.store.save(this.name, state); } catch (e) { console.error(`room ${this.name}: not saved`, e); }
     for (const [c, id] of this.connections) {
       const view = viewFor(state, id, now);
       if (view) c.send({ type: 'view', view });

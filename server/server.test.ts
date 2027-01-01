@@ -90,6 +90,16 @@ test('the game survives the server stopping', async () => {
   expect([after.rows, after.clues[0]!.word, after.clues[0]!.square]).toEqual([before.rows, 'salty', before.me.square]);
 });
 
+test('the game goes on when it cannot be saved', async () => {
+  const log = console.error; console.error = () => {};
+  cleanup.push(() => { console.error = log; });
+  const s = start({ store: { load: () => null, save: () => { throw new Error('disk full'); } } });
+  const ana = new Page(s.port, 'Ana'), ben = new Page(s.port, 'Ben');
+  await until(() => ben.view?.players.length === 2 && ana.view);
+  ana.clue('salty');
+  await until(() => ben.view!.clues.length + ben.view!.solved.length);
+});
+
 test('leaving is seen by the others at once', async () => {
   const s = start();
   const ana = new Page(s.port, 'Ana'), ben = new Page(s.port, 'Ben');

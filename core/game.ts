@@ -8,8 +8,13 @@
 // Everyone here holds a secret square, drawn at random from the open ones, so
 // two people may hold the same one without knowing. Whoever gives a clue
 // first takes the square: anyone else holding it draws another, and sits that
-// clue out. Every square gets one clue and one guess. Nobody's hand holds
-// anything up, so people can come and go at any moment.
+// clue out. Every square gets one clue and one guess.
+//
+// The game cannot get stuck. A clue or a guess always brings the end nearer,
+// and nothing undoes one. Whoever is here with no clue out holds an open
+// square while there is one. A clue nobody here could guess is filled in. So
+// two people who are here always have a move between them, whoever else has
+// left, and however they left.
 
 import { CARDS, TURNS, wordShown, type Laid } from './cards.ts';
 
@@ -113,8 +118,8 @@ export function step(state: State, event: Event, now: number): Outcome {
   removeTheGone(s, now);
   const refused = handle(s, event, now);
   if (refused) return { state, refused };
-  fillInWhatEveryoneKnew(s);
-  for (const id of Object.keys(s.players)) draw(s, id);
+  fillInWhatEveryoneKnew(s, now);
+  for (const id of Object.keys(s.players)) draw(s, id, now);
   return { state: s };
 }
 
@@ -245,10 +250,10 @@ export const openSquares = (s: State) => allSquares(s).filter((sq) => !s.clues.s
 /** Anyone with no square and no clue out gets an open square. It may be one
  *  that others hold, but not one that everyone else holds if that can be
  *  helped, because then nobody could guess it. */
-function draw(s: State, id: PlayerId) {
+function draw(s: State, id: PlayerId, now: number) {
   const me = s.players[id]!;
   if (me.square !== null || s.clues.some((c) => c.by === id)) return;
-  const others = Object.entries(s.players).filter(([other]) => other !== id).map(([, p]) => p.square);
+  const others = present(s, now).filter((other) => other !== id).map((other) => s.players[other]!.square);
   const open = openSquares(s);
   const better = open.filter((sq) => !others.length || others.some((held) => held !== sq));
   const from = better.length ? better : open;
@@ -262,10 +267,11 @@ function settle(s: State, clue: Clue, guess: Square, guesser: string | null) {
   for (const c of s.clues) for (const [id, sq] of Object.entries(c.picks)) if (sq === guess) delete c.picks[id];
 }
 
-/** When all the others held a clue's square, there is nobody to guess it. */
-function fillInWhatEveryoneKnew(s: State) {
+/** When all the others here held a clue's square, there is nobody to guess
+ *  it. Someone away is not waited for. */
+function fillInWhatEveryoneKnew(s: State, now: number) {
   for (const clue of s.clues) {
-    const others = Object.keys(s.players).filter((id) => id !== clue.by);
+    const others = present(s, now).filter((id) => id !== clue.by);
     if (!others.length || !others.every((id) => clue.knew.includes(id))) continue;
     settle(s, clue, clue.square, null);
     tell(s, `Everyone had ${label(s, clue.square)}, so “${clue.word}” is filled in.`, true);
@@ -285,6 +291,8 @@ function remove(s: State, id: PlayerId) {
   for (const c of s.clues) delete c.picks[id];
 }
 
+/** Who is here, counting someone who dropped off only a moment ago. */
+const present = (s: State, now: number) => Object.keys(s.players).filter((id) => !isAway(s.players[id]!, now));
 const isAway = (p: Player, now: number) => p.goneSince !== null && now - p.goneSince >= AWAY_AFTER;
 /** Nothing on it yet, as far as anyone guessing can see. */
 const isEmpty = (s: State, sq: Square) => allSquares(s).includes(sq) && !s.guesses.some((g) => g.guess === g.square && g.square === sq);
