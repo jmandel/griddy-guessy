@@ -60,7 +60,7 @@ for (let i = 0; i < 8; i++) {
   for (const s of [other, square]) await tap(ben, 'vote for a square', `$('[data-square=${s}]')`, `$('[data-square=${s}] .votes')`);
   await Bun.sleep(400);
   const lands = watch(ana, 'see someone’s guess land', `document.querySelector('[data-square=${square}] .filled')`);
-  await Promise.all([tap(ben, 'lock in a guess', `$('[data-square=${square}]')`, `$('[data-square=${square}] .filled')`), watch(ben, 'learn if your guess was right', `document.querySelector('.right')`), lands]);
+  await Promise.all([tap(ben, 'lock in a guess', `button('Lock in ${square}')`, `$('[data-square=${square}] .filled')`), watch(ben, 'learn if your guess was right', `document.querySelector('.right')`), lands]);
 }
 for (let i = 0; i < 3; i++) {
   await Bun.sleep(1200);

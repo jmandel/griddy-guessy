@@ -67,7 +67,7 @@ export function Game({ room, view, sending, status, refused, send, rename, tell,
       <header>
         <h1>{room}</h1>
         <p>{view.solved.length} right{view.missed.length > 0 && `, ${view.missed.length} wrong`}{!view.over && `, ${view.left} left`}</p>
-        <div class="line"><ShareLink room={room} /><button onClick={() => setMenu(true)}>Menu</button></div>
+        <div class="line"><ShareLink room={room} view={view} /><button onClick={() => setMenu(true)}>Menu</button></div>
       </header>
       <Grid view={view} sending={sending} tap={tapSquare} />
       <section class="panel">
@@ -223,7 +223,7 @@ function People({ room, view }: { room: string; view: View }) {
   const doing = (p: View['players'][number]) => (p.doing === 'clue' ? 'gave the clue' : clue!.knew.includes(p.name) ? 'had the same square' : clue!.picks.some((v) => v.name === p.name) ? 'has voted' : 'is thinking');
   return (
     <div class="people">
-      {!here.length ? <><p>Nobody else is here. Send them the link, and they can play as soon as they arrive.</p><ShareLink room={room} /></>
+      {!here.length ? <><p>Nobody else is here. Send them the link, and they can play as soon as they arrive.</p><ShareLink room={room} view={view} /></>
         : clue ? <ul>{here.map((p) => <li key={p.id}><b>{p.name}</b> {doing(p)}</li>)}</ul>
         : <p>Here: <b>{here.map((p) => p.name).join(', ')}</b></p>}
       {away.length > 0 && <p>Away: {away.join(', ')}</p>}
@@ -275,7 +275,7 @@ function Menu({ room, view, send, rename, tell, leaveForGood, close }: Pick<Prop
   return (
     <Sheet title={room} close={close}>
       <section>
-        <RoomLink room={room} />
+        <RoomLink room={room} view={view} />
         <NotifySwitch room={room} tell={tell} />
         {!view.over && <NewGrid view={view} send={send} done={close} />}
         <p><a class="strong" href={`#${room}/past`}>Past grids</a></p>

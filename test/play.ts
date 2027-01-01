@@ -1,6 +1,6 @@
 // A whole game in real browsers, through the page only: Ana on a phone, Ben on
 // a laptop, Cy on a small phone with large text. Screenshots go to test/shots.
-import { mkdirSync, mkdtempSync, rmSync } from 'node:fs';
+import { mkdirSync, mkdtempSync, rmSync, writeFileSync } from 'node:fs';
 import { tmpdir } from 'node:os';
 import { join } from 'node:path';
 import { chromium, type Page } from 'playwright-core';
@@ -35,6 +35,7 @@ async function open(name: string, viewport: { width: number; height: number }, m
   const page = await context.newPage();
   await page.clock.install();
   page.on('pageerror', (e) => errors.push(`${name}: ${e.message}`));
+  if (viewport.width < 800) await page.addInitScript(() => { navigator.share ??= async () => {}; }); // as phones have
   if (more.rem) await page.addInitScript((px) => { document.addEventListener('DOMContentLoaded', () => { document.documentElement.style.fontSize = `${px}px`; }); }, more.rem);
   await page.goto(`${site}#${room}`);
   return page;
@@ -109,6 +110,17 @@ try {
   await cy.locator(`[data-square=${elsewhere}]`).click(); await ana.getByText(`Cy votes ${elsewhere}.`).waitFor(); check(true, 'Ana sees the votes for her clue');
   await ana.getByText('Cy has voted').waitFor();
   for (const [p, n] of [[ana, 'phone'], [ben, 'laptop'], [cy, 'small-dark-large-text']] as const) { await p.waitForTimeout(250); await shot(p, `3-guessing-${n}`); await noSideways(p, n); }
+  // What the share button hands over, on the phones.
+  const shared = (p: Page) => p.evaluate(async () => {
+    const given = new Promise<ShareData>((done) => { navigator.canShare = () => true; navigator.share = async (d) => { done(d!); }; });
+    [...document.querySelectorAll<HTMLButtonElement>('.game header button')].find((b) => b.textContent === 'Share')!.click();
+    const { text, files } = await given;
+    return { text: text!, png: btoa(Array.from(new Uint8Array(await files![0]!.arrayBuffer()), (c) => String.fromCharCode(c)).join('')) };
+  });
+  const [hers, his] = [await shared(ana), await shared(cy)];
+  writeFileSync(`${shots}11-shared.png`, Buffer.from(hers.png, 'base64'));
+  check(hers.text.startsWith('My clue is “sandwich”. Where does it go? ') && hers.text.endsWith(`#${room}`) && his.text.startsWith('Ana’s clue is'), 'sharing sends the clue and the link, with a picture');
+  check(hers.png === his.png, 'the picture from whoever knows the answer is the same as anyone else’s');
   await cy.screenshot({ path: `${shots}3-small-full.png`, fullPage: true });
   await cy.clock.fastForward(450); await cy.locator(`[data-square=${elsewhere}]`).click(); await ana.getByText(`Cy votes ${elsewhere}.`).waitFor({ state: 'detached' });
   check(!(await ana.locator('.filled, .lost').count()), 'tapping your square again takes the vote away, and never locks it in');

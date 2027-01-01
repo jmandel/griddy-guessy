@@ -25,6 +25,10 @@ This is standard Web Push, sent by the server itself, so there is no account to 
 
 On an iPhone or iPad, Apple only allows notifications for pages that have been added to the Home Screen.
 
+## Sharing
+
+On a phone, *Share* hands over the room's link with a picture of the board and the clue on the table. The picture is drawn on the phone (`web/picture.ts`) from what everyone can see, so whoever gave the clue can share it without giving it away.
+
 ## On a Home Screen
 
 The menu and the start page offer to add the game to a phone's Home Screen, or to install it on a computer, wherever the browser can. Where only the browser's own menus can do it (iPhones, iPads, Safari on a Mac), the page says what to press. Apps added that way start with none of the browser's storage, so the address they are added with carries the player's name, rooms and place in them (`web/device.ts`). It is only believed by an app that has nothing yet, never by a browser, so sending it to someone by mistake doesn't make them you.
