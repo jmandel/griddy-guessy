@@ -51,7 +51,7 @@ test('players in a room see each other play; other rooms are separate', async ()
   ana.clue('salty');
   const clue = await until(() => ben.view!.clues[0]);
   expect(clue).toMatchObject({ word: 'salty', square: null });
-  ben.say({ type: 'guess', clue: clue.id, square: ana.view!.clues[0]!.square! });
+  ben.say({ type: 'guess', clue: clue.id, word: 'salty', square: ana.view!.clues[0]!.square! });
   await until(() => ana.view!.solved.length === 1 && ana.view!.me.square !== null);
   expect(far.view!.players.length).toBe(1);
   expect(far.view!.rows).not.toEqual(ana.view!.rows);

@@ -9,7 +9,7 @@ export type ToServer =
   | { type: 'leave' }
   | { type: 'clue'; square: Square; word: string }
   | { type: 'pick'; clue: number; square: Square | null }
-  | { type: 'guess'; clue: number; square: Square }
+  | { type: 'guess'; clue: number; word: string; square: Square }
   | { type: 'newGrid'; round: number; size: number }
   /** Is the connection alive? Answered with a pong. */
   | { type: 'ping' };
@@ -35,7 +35,7 @@ export function parseToServer(text: string): ToServer | null {
     case 'leave': case 'ping': return { type: m.type };
     case 'clue': return int(m.square) && str(m.word, 200) ? { type: 'clue', square: m.square, word: m.word } : null;
     case 'pick': return int(m.clue) && (m.square === null || int(m.square)) ? { type: 'pick', clue: m.clue, square: m.square } : null;
-    case 'guess': return int(m.clue) && int(m.square) ? { type: 'guess', clue: m.clue, square: m.square } : null;
+    case 'guess': return int(m.clue) && str(m.word, 200) && int(m.square) ? { type: 'guess', clue: m.clue, word: m.word, square: m.square } : null;
     case 'newGrid': return int(m.round) && int(m.size) ? { type: 'newGrid', round: m.round, size: m.size } : null;
     default: return null;
   }

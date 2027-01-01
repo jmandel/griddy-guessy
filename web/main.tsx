@@ -4,7 +4,7 @@ import { roomName } from '../core/protocol.ts';
 import type { View } from '../core/game.ts';
 import { CARDS } from '../core/words.ts';
 import { myName, myRooms, playUrl, rememberName, rememberRoom, token } from './device.ts';
-import { Board, Fit } from './board.tsx';
+import { Board, Clue } from './board.tsx';
 import { Game } from './game.tsx';
 import { Link, type LinkStatus } from './link.ts';
 
@@ -54,7 +54,7 @@ function Example() {
   return (
     <div role="img" aria-label="An example: the row “beach” and the column “shovel” cross at the clue “sandcastle”.">
       <Board rows={['jungle', 'beach', 'winter']} cols={['king', 'shovel', 'bird']} crossing={at} class="example">
-        {Array.from({ length: 9 }, (_, sq) => <span key={sq} class="square">{sq === 4 && at === 4 && <Fit class="filled" text="sandcastle" />}</span>)}
+        {Array.from({ length: 9 }, (_, sq) => <span key={sq} class="square">{sq === 4 && at === 4 && <Clue text="sandcastle" />}</span>)}
       </Board>
     </div>
   );
@@ -75,10 +75,10 @@ function Room({ room, name, rename }: { room: string; name: string; rename(name:
       onRefused: (why) => setRefused({ why, n: ++n }),
       onStatus: setStatus,
     });
-    return () => { l.leave(); document.title = 'Griddy Guessy'; };
+    return () => { l.close(); document.title = 'Griddy Guessy'; };
   }, [room]);
   if (!view) return <main class="arriving"><p>{refused?.why ?? (status === 'cut off' ? `Still trying to reach ${room}…` : `Opening ${room}…`)}</p>{(refused || status === 'cut off') && <a href="#">Back to the start page</a>}</main>;
-  return <Game room={room} view={view} status={status} refused={refused?.why ?? null} send={(m) => { setRefused(null); link.current!.send(m); }} rename={(n) => { rename(n); link.current!.rename(n); }} />;
+  return <Game room={room} view={view} status={status} refused={refused?.why ?? null} send={(m) => { setRefused(null); link.current!.send(m); }} rename={(n) => { rename(n); link.current!.rename(n); }} leave={() => { link.current!.leave(); location.hash = ''; }} />;
 }
 
 render(<App />, document.getElementById('app')!);

@@ -42,6 +42,8 @@ export interface Clue {
   name: string;
   square: Square;
   word: string;
+  /** What the clue said before it was changed. */
+  was: string | null;
   /** Players who held this square too. They know the answer, so they don't guess. */
   knew: PlayerId[];
   /** Where each of the others thinks it goes. */
@@ -50,11 +52,16 @@ export interface Clue {
 
 /** A clue that has been guessed: solved if `guess` is its square. */
 export interface Guess {
+  clue: number;
   square: Square;
   guess: Square;
   word: string;
   name: string;
+  guesser: string | null;
 }
+
+/** Something that happened, as a sentence. Results matter more than comings and goings. */
+export interface News { n: number; text: string; result: boolean }
 
 export interface State {
   round: number;
@@ -66,7 +73,7 @@ export interface State {
   players: Record<PlayerId, Player>;
   clues: Clue[];
   guesses: Guess[];
-  news: { n: number; text: string }[];
+  news: News[];
   counter: number;
   random: number;
 }
@@ -78,7 +85,8 @@ export type Event =
   /** `square` is the one they were looking at when they wrote it. */
   | { type: 'clue'; id: PlayerId; square: Square; word: string }
   | { type: 'pick'; id: PlayerId; clue: number; square: Square | null }
-  | { type: 'guess'; id: PlayerId; clue: number; square: Square }
+  /** `word` is the clue as they read it, in case it has just been changed. */
+  | { type: 'guess'; id: PlayerId; clue: number; word: string; square: Square }
   | { type: 'newGrid'; id: PlayerId; round: number; size: number }
   | { type: 'tick' };
 
@@ -126,19 +134,26 @@ function handle(s: State, e: Event, now: number): string | undefined {
       if (!word) return 'Type a clue first.';
       const mine = s.clues.find((c) => c.by === e.id);
       if (e.square !== (mine?.square ?? me.square)) return 'That square is no longer yours.';
-      // A changed clue is a new one: what people picked was for the old word.
-      if (mine) { Object.assign(mine, { id: ++s.counter, word, picks: {} }); return; }
+      if (word.includes(' ')) return 'A clue is one word.';
+      if (wordsOf(s, e.square).some((w) => w.toLowerCase() === word.toLowerCase())) return 'The clue can’t be one of the two words themselves.';
+      if (mine) {
+        if (mine.word === word) return;
+        tell(s, `${me.name} changed the clue “${mine.word}” to “${word}”.`);
+        // What people picked was for the old word.
+        Object.assign(mine, { word, was: mine.word, picks: {} });
+        return;
+      }
       me.square = null;
       const same = Object.entries(s.players).filter(([, p]) => p.square === e.square);
       for (const [, p] of same) p.square = null;
-      s.clues.push({ id: ++s.counter, by: e.id, name: me.name, square: e.square, word, knew: same.map(([id]) => id), picks: {} });
+      s.clues.push({ id: ++s.counter, by: e.id, name: me.name, square: e.square, word, was: null, knew: same.map(([id]) => id), picks: {} });
       tell(s, `${me.name} gave the clue “${word}”.${same.length ? ` ${list(same.map(([, p]) => p.name))} had the same square.` : ''}`);
       return;
     }
 
     case 'pick': {
       const clue = s.clues.find((c) => c.id === e.clue);
-      const why = whyNotGuess(s, e.id, clue, e.square);
+      const why = whyNotGuess(s, e.id, clue, e.clue, e.square);
       if (why) return why;
       if (e.square === null) delete clue!.picks[e.id];
       else clue!.picks[e.id] = e.square;
@@ -147,10 +162,11 @@ function handle(s: State, e: Event, now: number): string | undefined {
 
     case 'guess': {
       const clue = s.clues.find((c) => c.id === e.clue);
-      const why = whyNotGuess(s, e.id, clue, e.square);
+      const why = whyNotGuess(s, e.id, clue, e.clue, e.square);
       if (why) return why;
-      settle(s, clue!, e.square);
-      tell(s, `${me.name} guessed ${label(s, e.square)} for “${clue!.word}”. ${e.square === clue!.square ? 'Right!' : 'That was wrong.'}`);
+      if (e.word !== clue!.word) return `${clue!.name} just changed that clue to “${clue!.word}”.`;
+      settle(s, clue!, e.square, me.name);
+      tell(s, `${me.name} guessed ${label(s, e.square)} for “${clue!.word}”. ${e.square === clue!.square ? 'Right!' : 'That was wrong, and the clue is used up.'}`, true);
       return;
     }
 
@@ -180,11 +196,17 @@ function join(s: State, id: PlayerId, rawName: string): string | undefined {
   }
 }
 
-function whyNotGuess(s: State, id: PlayerId, clue: Clue | undefined, square: Square | null): string | undefined {
-  if (!clue) return 'That clue has changed or was already guessed.';
+function whyNotGuess(s: State, id: PlayerId, clue: Clue | undefined, clueId: number, square: Square | null): string | undefined {
+  if (!clue) {
+    const g = s.guesses.find((x) => x.clue === clueId);
+    return g?.guesser ? `${g.guesser} guessed “${g.word}” first, and it was ${g.guess === g.square ? 'right' : 'wrong'}.` : 'That clue is gone.';
+  }
   if (clue.by === id) return 'The others guess your clue.';
   if (clue.knew.includes(id)) return 'You had this square too, so the others guess it.';
-  if (square !== null && !isEmpty(s, square)) return 'That square is already filled.';
+  if (square === null) return;
+  if (!isEmpty(s, square)) return 'That square is already filled.';
+  // Nobody holds a square that has a clue out.
+  if (square === s.players[id]!.square || s.clues.some((c) => c.by === id && c.square === square)) return 'That is your own square, so this clue is for a different one.';
 }
 
 // ---- squares -------------------------------------------------------------------
@@ -219,9 +241,9 @@ function draw(s: State, id: PlayerId) {
   if (from.length) me.square = from[below(s, from.length)]!;
 }
 
-function settle(s: State, clue: Clue, guess: Square) {
+function settle(s: State, clue: Clue, guess: Square, guesser: string | null) {
   s.clues = s.clues.filter((c) => c !== clue);
-  s.guesses.push({ square: clue.square, guess, word: clue.word, name: clue.name });
+  s.guesses.push({ clue: clue.id, square: clue.square, guess, word: clue.word, name: clue.name, guesser });
   if (guess !== clue.square) return;
   for (const c of s.clues) for (const [id, sq] of Object.entries(c.picks)) if (sq === guess) delete c.picks[id];
 }
@@ -231,8 +253,8 @@ function fillInWhatEveryoneKnew(s: State) {
   for (const clue of s.clues) {
     const others = Object.keys(s.players).filter((id) => id !== clue.by);
     if (!others.length || !others.every((id) => clue.knew.includes(id))) continue;
-    settle(s, clue, clue.square);
-    tell(s, `Everyone had ${label(s, clue.square)}, so “${clue.word}” is filled in.`);
+    settle(s, clue, clue.square, null);
+    tell(s, `Everyone had ${label(s, clue.square)}, so “${clue.word}” is filled in.`, true);
   }
 }
 
@@ -255,6 +277,9 @@ const isEmpty = (s: State, sq: Square) => allSquares(s).includes(sq) && !s.guess
 
 export const isOver = (s: State) => !s.clues.length && !openSquares(s).length;
 
+/** The row word and the column word that cross at a square. */
+export const wordsOf = (s: { size: number; rows: string[]; cols: string[] }, sq: Square) => [s.rows[Math.floor(sq / s.size)]!, s.cols[sq % s.size]!] as const;
+
 /** A square's name: its column letter and row number, as on a map. */
 export const label = (s: { size: number }, sq: Square) => `${'ABCDE'[sq % s.size]}${Math.floor(sq / s.size) + 1}`;
 
@@ -275,17 +300,17 @@ export interface View {
   size: number;
   rows: string[];
   cols: string[];
-  /** Squares that haven't had a clue yet. */
-  open: number;
+  /** Squares that haven't had their guess yet. */
+  left: number;
   over: boolean;
   me: { id: PlayerId; name: string; square: Square | null };
   players: { id: PlayerId; name: string; you: boolean; doing: 'thinking' | 'clue' | 'waiting' | 'away' }[];
   /** `square` only if you gave the clue, or held the same square (`youKnew`). */
-  clues: { id: number; name: string; word: string; mine: boolean; youKnew: boolean; knew: string[]; square: Square | null; picks: { name: string; you: boolean; square: Square }[] }[];
+  clues: { id: number; name: string; word: string; was: string | null; mine: boolean; youKnew: boolean; knew: string[]; square: Square | null; picks: { name: string; you: boolean; square: Square }[] }[];
   solved: { square: Square; word: string; name: string }[];
   /** `square`, where it really went, only once the game is over. */
   missed: { square: Square | null; guess: Square; word: string; name: string }[];
-  news: { n: number; text: string }[];
+  news: News[];
 }
 
 export function viewFor(s: State, id: PlayerId, now: number): View | null {
@@ -293,14 +318,14 @@ export function viewFor(s: State, id: PlayerId, now: number): View | null {
   if (!me) return null;
   const over = isOver(s);
   return {
-    round: s.round, size: s.size, rows: s.rows, cols: s.cols, open: openSquares(s).length, over,
+    round: s.round, size: s.size, rows: s.rows, cols: s.cols, left: s.size ** 2 - s.guesses.length, over,
     me: { id, name: me.name, square: me.square },
     players: Object.entries(s.players).map(([pid, p]) => ({
       id: pid, name: p.name, you: pid === id,
       doing: isAway(p, now) ? 'away' : s.clues.some((c) => c.by === pid) ? 'clue' : p.square !== null ? 'thinking' : 'waiting',
     })),
     clues: s.clues.map((c) => ({
-      id: c.id, name: c.name, word: c.word, mine: c.by === id, youKnew: c.knew.includes(id),
+      id: c.id, name: c.name, word: c.word, was: c.was, mine: c.by === id, youKnew: c.knew.includes(id),
       knew: c.knew.flatMap((pid) => (pid !== id && s.players[pid]?.name) || []),
       square: c.by === id || c.knew.includes(id) ? c.square : null,
       picks: Object.entries(c.picks).map(([pid, square]) => ({ name: s.players[pid]!.name, you: pid === id, square })),
@@ -313,8 +338,8 @@ export function viewFor(s: State, id: PlayerId, now: number): View | null {
 
 // ---- small things -------------------------------------------------------------------
 
-function tell(s: State, text: string) {
-  s.news = [...s.news, { n: ++s.counter, text }].slice(-NEWS_KEPT);
+function tell(s: State, text: string, result = false) {
+  s.news = [...s.news, { n: ++s.counter, text, result }].slice(-NEWS_KEPT);
 }
 
 /** "Ana", "Ana and Ben", "Ana, Ben and Cy" */

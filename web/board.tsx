@@ -1,15 +1,32 @@
 // The grid as it is drawn: two bands of ink, one through a row and one
-// through a column, over squares on white paper. The bands mark the crossing
-// in question, and slide when that changes.
+// through a column, printed over ruled white paper. The bands mark the
+// crossing in question, and slide when that changes.
 import type { ComponentChildren } from 'preact';
+import { useEffect, useReducer, useRef } from 'preact/hooks';
 import type { Square } from '../core/game.ts';
 
-/** Text set to fit its place: longer words are narrower before they are
- *  smaller (Archivo has a width axis). `--w` is the text's width in ems. */
-export function Fit({ text, class: cls = '' }: { text: string; class?: string }) {
-  const n = Math.max(3, ...text.split(/[\s-]+/).map((w) => w.length));
-  const [stretch, em] = n <= 4 ? [100, 0.62] : n <= 6 ? [88, 0.56] : n <= 8 ? [76, 0.5] : [62, 0.43];
-  return <span class={`fit ${cls}`} style={{ fontStretch: `${stretch}%`, '--w': (n * em).toFixed(2) }}>{text}</span>;
+const longestWord = (text: string) => Math.max(...text.split(/[\s-]+/).map((w) => w.length));
+
+/** A clue, as large as its square allows: `--w` is its measured width in ems. */
+export function Clue({ text, missed }: { text: string; missed?: boolean }) {
+  const [, again] = useReducer((n: number) => n + 1, 0);
+  useEffect(() => { if (document.fonts.status !== 'loaded') void document.fonts.ready.then(() => again(0)); }, []);
+  const stretch = longestWord(text) >= 10 ? 62 : 72;
+  const width = Math.max(...text.split(' ').map((w) => measure(w, stretch)));
+  return <span class={missed ? 'missed' : 'filled'} style={{ fontStretch: `${stretch}%`, '--w': width.toFixed(3) }}>{text}</span>;
+}
+
+const widths = new Map<string, number>();
+let ruler: HTMLElement | null = null;
+function measure(word: string, stretch: number): number {
+  const key = `${stretch} ${word}`, known = widths.get(key);
+  if (known) return known;
+  ruler ??= document.body.appendChild(Object.assign(document.createElement('span'), { className: 'ruler' }));
+  ruler.style.fontStretch = `${stretch}%`;
+  ruler.textContent = word;
+  const ems = ruler.getBoundingClientRect().width / 100;
+  if (document.fonts.status === 'loaded') widths.set(key, ems);
+  return ems;
 }
 
 interface Props {
@@ -22,13 +39,24 @@ interface Props {
 }
 
 export function Board({ rows, cols, crossing, class: cls = '', children }: Props) {
-  const size = rows.length, r = crossing === null ? 0 : Math.floor(crossing / size), c = crossing === null ? 0 : crossing % size;
-  const on = (i: number, at: number) => (crossing !== null && i === at ? 'on' : '');
+  const size = rows.length;
+  // With nothing to mark, the bands fade where they are, and come back where
+  // they are needed. They slide only from one crossing to another.
+  const was = useRef<{ at: Square; shown: boolean }>({ at: 0, shown: false });
+  const at = Math.min(crossing ?? was.current.at, size ** 2 - 1);
+  const arriving = crossing !== null && !was.current.shown;
+  useEffect(() => { was.current = { at, shown: crossing !== null }; });
+  const lines = Array.from({ length: size + 1 }, (_, i) => `M0 ${i}H${size}M${i} 0V${size}`).join('');
+  const word = (w: string) => <span class={longestWord(w) >= 11 ? 'long' : ''}>{w}</span>;
   return (
-    <div class={`board ${crossing === null ? 'plain' : ''} ${cls}`} style={{ '--n': size, '--r': r, '--c': c }}>
-      <div class="cols">{cols.map((w, i) => <div key={w} class={on(i, c)}><Fit text={w} /><small>{'ABCDE'[i]}</small></div>)}</div>
-      <div class="rows">{rows.map((w, i) => <div key={w} class={on(i, r)}><small>{i + 1}</small><Fit text={w} /></div>)}</div>
-      <div class="squares"><i class="band across" /><i class="band down" />{children}</div>
+    <div class={`board ${crossing === null ? 'plain' : arriving ? 'bandsArrive' : ''} ${cls}`} style={{ '--n': size, '--r': Math.floor(at / size), '--c': at % size }}>
+      <div class="cols">{cols.map((w, i) => <div key={w}>{word(w)}<small>{'ABCDE'[i]}</small></div>)}</div>
+      <div class="rows">{rows.map((w, i) => <div key={w}><small>{i + 1}</small>{word(w)}</div>)}</div>
+      <div class="squares">
+        <svg viewBox={`0 0 ${size} ${size}`} preserveAspectRatio="none" aria-hidden="true"><path d={lines} /></svg>
+        <i class="band across" /><i class="band down" />
+        {children}
+      </div>
     </div>
   );
 }

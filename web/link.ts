@@ -35,6 +35,9 @@ export class Link {
     document.addEventListener('visibilitychange', this.wake);
     addEventListener('online', this.wake);
     addEventListener('pointerdown', this.wake);
+    // A page kept for the Back button must not keep its player in the room.
+    addEventListener('pagehide', this.hide);
+    addEventListener('pageshow', this.wake);
     this.open();
   }
 
@@ -48,15 +51,21 @@ export class Link {
     if (this.ws?.readyState === WebSocket.OPEN) this.hello();
   }
 
-  /** Leave the room for good: your card goes back in the deck. */
+  /** Leave the room for good, rather than for a moment. */
   leave() {
+    if (this.ws?.readyState === WebSocket.OPEN) this.ws.send(JSON.stringify({ type: 'leave' } satisfies ToServer));
+    this.close();
+  }
+
+  close() {
     this.ended = true;
     clearInterval(this.pinger);
     clearTimeout(this.retry); clearTimeout(this.cutOff); clearTimeout(this.overdue);
     document.removeEventListener('visibilitychange', this.wake);
     removeEventListener('online', this.wake);
     removeEventListener('pointerdown', this.wake);
-    if (this.ws?.readyState === WebSocket.OPEN) this.ws.send(JSON.stringify({ type: 'leave' } satisfies ToServer));
+    removeEventListener('pagehide', this.hide);
+    removeEventListener('pageshow', this.wake);
     this.ws?.close();
   }
 
@@ -101,6 +110,8 @@ export class Link {
   }
 
   private expectAnswer() { this.overdue ||= setTimeout(() => { this.overdue = 0; this.lost(); }, SILENT_AFTER) as unknown as number; }
+
+  private hide = () => { const ws = this.ws; this.ws = null; clearTimeout(this.retry); clearTimeout(this.overdue); this.overdue = 0; ws?.close(); };
 
   /** Someone is here again: don't wait for the next retry, and make sure a
    *  connection that looks open still is. */
