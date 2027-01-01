@@ -152,7 +152,7 @@ button.square:active { transform: none; background: color-mix(in srgb, var(--ink
 /* ---- the clues on the table ---- */
 .clues { display: grid; gap: .6rem; --size: 2.2rem; }
 /* A headline: as large as the width allows. */
-.clues.one { --size: 4.8rem; } .clues.two { --size: 3.5rem; }
+.clues.one { --size: 4rem; } .clues.two { --size: 3.1rem; }
 .clues li { container-type: inline-size; background: var(--tile); border-radius: .5rem; padding: .8rem 1rem; box-shadow: inset 0 0 0 1px var(--tile-edge); transition: box-shadow var(--quick); animation: arrive 420ms cubic-bezier(.2, 1.4, .4, 1); }
 .clues .chosen { box-shadow: inset 0 0 0 2px var(--ink); }
 .clues .knew { background: none; }
@@ -228,7 +228,7 @@ summary { cursor: pointer; font-weight: 600; min-height: 2.75rem; padding: .6rem
   .panel { padding-top: 5.2rem; }
   .board:not(.example) { --label: 12rem; }
   .mine h2 { font-size: 2rem; }
-  .clues { --size: 2.6rem; } .clues.one { --size: 6rem; } .clues.two { --size: 4rem; }
+  .clues { --size: 2.6rem; } .clues.one { --size: 5rem; } .clues.two { --size: 3.5rem; }
 }
 @media (min-width: 1500px) and (min-height: 900px) {
   .board:not(.example) { --label: 14rem; --head: 5.6rem; --word: 2.4rem; }
