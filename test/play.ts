@@ -103,7 +103,7 @@ try {
     check(!(await ben.locator('.clues button').filter({ hasText: 'sandwich' }).count()), 'Ben is not asked to guess a clue he knows');
   }
   await choose(cy, 'sandwich');
-  const elsewhere = first === 'A1' ? 'B2' : 'A1';
+  const cys = await mySquare(cy), elsewhere = ['A1', 'B2', 'C3'].find((sq) => sq !== first && sq !== cys)!; // nobody can vote for their own
   await cy.locator(`[data-square=${elsewhere}]`).click(); await ana.getByText(`Cy votes ${elsewhere}`).waitFor(); check(true, 'Ana sees the votes for her clue');
   await choose(ben, 'thunderstorm'); await ben.locator(`[data-square=${first}]`).click();
   for (const [p, n] of [[ana, 'phone'], [ben, 'laptop'], [cy, 'small-dark-large-text']] as const) { await p.waitForTimeout(250); await shot(p, `3-guessing-${n}`); await noSideways(p, n); }
