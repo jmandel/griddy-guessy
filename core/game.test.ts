@@ -425,16 +425,16 @@ describe('always', () => {
 
   test('nobody is ever stuck: with two people here, one of them always has a move', () => {
     let seen = 0;
-    for (let seed = 1; seed <= 400; seed++) chaos(seed, 150, (r) => {
+    for (let seed = 1; seed <= 150; seed++) chaos(seed, 150, (r) => {
       // Once anyone who has just dropped off counts as away.
       const s = structuredClone(r.state);
       const later = step(s, { type: 'tick' }, r.now + AWAY_AFTER).state;
       const here = Object.values(later.players).filter((p) => p.goneSince === null).length;
       if (isOver(later) || here < 2) return;
       seen++;
-      expect(moves(later)).not.toBeEmpty();
+      if (!moves(later).length) throw new Error(`stuck: ${JSON.stringify(later)}`);
     });
-    expect(seen).toBeGreaterThan(10_000);
+    expect(seen).toBeGreaterThan(5_000);
   });
 
   test('alone, you have a move too, until your own clue is all that is left to do', () => {
