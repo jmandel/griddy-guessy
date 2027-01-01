@@ -63,7 +63,7 @@ export function Game({ room, view, sending, status, refused, send, rename, leave
       <Grid view={view} sending={sending} tap={tapSquare} />
       <section class="panel">
         {notice && <p class={`news ${notice === result || notice === refused || notice === peek ? 'loud' : ''}`} role="status" key={notice}>{notice}</p>}
-        {view.over ? <Over view={view} send={send} /> : <>
+        {view.over ? <Over room={room} view={view} send={send} /> : <>
           <ClueOnTable view={view} vote={vote} lockIn={lockIn} change={() => setChanging(true)} takeBack={() => send({ type: 'takeBack' })} />
           <MyCard view={view} send={send} changing={changing} setChanging={setChanging} />
         </>}
@@ -221,12 +221,13 @@ function People({ room, view }: { room: string; view: View }) {
   );
 }
 
-function Over({ view, send }: { view: View; send: Props['send'] }) {
+function Over({ room, view, send }: { room: string; view: View; send: Props['send'] }) {
   const total = view.size ** 2, right = view.solved.length;
   return (
     <div class="over">
       <h2><b>{right} of {total}</b> right</h2>
       <NewGrid view={view} send={send} />
+      <p><a class="strong" href={`#${room}/past/last`}>Go back over this grid, clue by clue</a></p>
       {view.missed.length > 0 && <ul class="misses">{view.missed.map((m) => {
         const [a, b] = wordsOf(view, m.square!);
         return <li key={m.square}><b>{m.word}</b> was <b>{label(view, m.square!)}</b>, <mark class="across">{a}</mark> and <mark class="down">{b}</mark>. The guess was <b>{label(view, m.guess)}</b>.</li>;
@@ -271,6 +272,7 @@ function Menu({ room, view, send, rename, leaveForGood, close }: Pick<Props, 'ro
           <label>Your name<span class="line"><input value={name} onInput={(e) => setName(e.currentTarget.value)} maxLength={MAX_NAME} /><button disabled={!name.trim() || name.trim() === view.me.name}>Save</button></span></label>
         </form>
         {!view.over && <NewGrid view={view} send={send} done={close} />}
+        <p><a class="strong" href={`#${room}/past`}>Past grids</a></p>
         <details>
           <summary>How to play</summary>
           <p>You hold one secret square of the grid. Give a one-word clue that fits both the row word and the column word. Don’t use the words themselves, or a clue that has already been used in this grid.</p>

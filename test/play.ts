@@ -7,7 +7,7 @@ import { chromium, type Page } from 'playwright-core';
 import { newRoom, step } from '../core/game.ts';
 import { TestClock } from '../server/clock.ts';
 import { serve } from '../server/server.ts';
-import { fileStore } from '../server/store.ts';
+import { sqliteStore } from '../server/store.ts';
 
 const shots = new URL('./shots/', import.meta.url).pathname;
 rmSync(shots, { recursive: true, force: true }); mkdirSync(shots, { recursive: true });
@@ -22,7 +22,7 @@ function seed() {
 }
 const dir = mkdtempSync(join(tmpdir(), 'griddy-'));
 const clock = new TestClock();
-const server = process.env.URL ? null : serve({ port: 0, clock, store: fileStore(dir), origins: [], webDir: 'dist', seed });
+const server = process.env.URL ? null : serve({ port: 0, clock, store: sqliteStore(dir), origins: [], webDir: 'dist', seed });
 const site = process.env.URL ?? `http://localhost:${server!.port}/`;
 const room = `test-${Date.now().toString(36)}`;
 const browser = await chromium.launch({ executablePath: process.env.CHROMIUM ?? '/usr/bin/chromium' });
@@ -133,6 +133,17 @@ try {
   check(score === '24 of 25 right', `the game reaches its end without Cy: ${score}`);
   check((await ana.locator('.missed > span').textContent()) === missed, 'the end shows where the missed clue belonged');
   await ana.waitForTimeout(400); await shot(ana, '5-over-phone'); await shot(ben, '5-over-laptop');
+  // Ana goes back over it by herself: a guess of her own at the first clue, then the answer.
+  await ana.getByRole('link', { name: 'Go back over this grid' }).click();
+  await ana.getByText('Clue 1 of 25').waitFor(); await ana.getByText('Where would you have put it?').waitFor(); await ana.waitForTimeout(400); await shot(ana, '9-review-clue');
+  await ana.locator(`[data-square=${elsewhere}]`).click(); await ana.getByText(`You said ${elsewhere}. It was ${first}`).waitFor(); await ana.waitForTimeout(700); await shot(ana, '9-review-answer');
+  check(true, 'a past grid can be gone through clue by clue, guessing for yourself first');
+  await ana.getByRole('button', { name: 'Next clue' }).click(); await ana.getByText('Clue 2 of 25').waitFor();
+  await ana.reload(); await ana.getByText('Clue 2 of 25').waitFor(); check(true, 'and picked up again later where you were');
+  for (let i = 2; i <= 25; i++) { await ana.getByRole('button', { name: 'Show the answer' }).click(); await ana.getByRole('button', { name: i < 25 ? 'Next clue' : 'See how it went' }).click(); }
+  await ana.getByText('On your own you got 0 of the 1 you tried.').waitFor(); await ana.waitForTimeout(300); await shot(ana, '9-review-end');
+  await ana.getByRole('link', { name: 'All past grids' }).click(); await ana.locator('.grids a').first().waitFor(); await shot(ana, '9-past');
+  await ana.getByRole('link', { name: 'Go to the room' }).click(); await ana.waitForSelector('.game .over');
   await ben.getByLabel('Grid size').selectOption('4'); await ben.getByText('New word cards are dealt.').waitFor(); await ben.getByRole('button', { name: 'Next grid' }).click();
   await ana.waitForFunction(() => document.querySelectorAll('.game .square').length === 16);
   check(true, 'a new grid of another size reaches everyone');

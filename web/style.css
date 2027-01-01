@@ -181,6 +181,23 @@ dialog::backdrop { background: #0a0e28a6; }
 .leaving { display: grid; gap: .7rem; flex-basis: 100%; padding: .4rem 0 .6rem; } .leaving p { color: var(--ink); }
 summary { cursor: pointer; font-weight: 600; min-height: 2.75rem; padding: .6rem 0; }
 
+/* ---- looking back ---- */
+.past { display: grid; gap: 1.2rem; max-width: 34rem; margin: 0 auto; padding: 1.2rem 1rem 2.5rem; }
+.past header { display: grid; gap: .5rem; } .past h1 { font-size: 1.6rem; font-stretch: 84%; letter-spacing: -.012em; }
+.strong { font-weight: 600; }
+.grids { border-top: 1px solid var(--line); }
+.grids a { display: grid; grid-template-columns: 7.2rem 1fr; gap: .8rem; align-items: center; padding: .8rem 0; border-bottom: 1px solid var(--line); text-decoration: none; }
+.grids b { font-size: 1.7rem; font-weight: 800; font-stretch: 76%; letter-spacing: -.02em; }
+.grids span { color: var(--quiet); }
+@media (hover: hover) { .grids a:hover b { text-decoration: underline; text-decoration-thickness: 2px; text-underline-offset: .15em; } }
+.button { display: grid; place-items: center; min-height: 2.75rem; padding: 0 .8rem; border-radius: .35rem; background: var(--wash); font-weight: 600; text-decoration: none; }
+.review button.square:disabled { background: none; color: inherit; }
+.review .right .filled { box-shadow: inset 0 0 0 2px var(--ink); }
+.theirs::before { content: ''; position: absolute; inset: 4px 3px 3px 4px; border: 2px dashed var(--ink); border-radius: 6cqw; }
+.answer { display: grid; gap: .3rem; animation: appear 200ms ease-out; } .answer p { margin: 0; } .answer b { font-size: inherit; letter-spacing: 0; color: var(--ink); line-height: inherit; padding: 0; }
+.clue .verdict { color: var(--ink); font-size: 1.15rem; }
+.steps { justify-content: space-between; }
+
 /* ---- start page ---- */
 .welcome, .arriving { display: grid; gap: 1.6rem; max-width: 25rem; margin: 0 auto; padding: 1.6rem 1rem 2.5rem; }
 .patient { animation: appear 200ms 500ms ease-out backwards; } /* A room usually opens before this is needed. */

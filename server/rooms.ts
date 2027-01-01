@@ -13,9 +13,12 @@ class Room {
   /** A player may have the room open more than once. */
   connections = new Map<Connection, PlayerId>();
   private cancelTick = () => {};
+  /** The last state saved: null for a room that is new. */
+  private kept: State | null;
 
   constructor(readonly name: string, private store: Store, private clock: Clock, seed: () => number, size?: number) {
-    this.state = store.load(name) ?? newRoom(seed(), size);
+    this.kept = store.load(name);
+    this.state = this.kept ?? newRoom(seed(), size);
     // Nobody is connected to a room that was just loaded. Whoever was here
     // when the server stopped gets the usual time to come back.
     for (const [id, p] of Object.entries(this.state.players)) if (p.goneSince === null) this.apply({ type: 'disconnect', id });
@@ -27,9 +30,10 @@ class Room {
     const now = this.clock.now();
     const { state, refused } = step(this.state, event, now);
     if (refused) return refused;
+    const before = this.kept;
     this.state = state;
     // A full disk costs the save, never the game.
-    try { this.store.save(this.name, state); } catch (e) { console.error(`room ${this.name}: not saved`, e); }
+    try { this.store.save(this.name, before, state, now); this.kept = state; } catch (e) { console.error(`room ${this.name}: not saved`, e); }
     for (const [c, id] of this.connections) {
       const view = viewFor(state, id, now);
       if (view) c.send({ type: 'view', view });

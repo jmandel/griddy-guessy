@@ -8,18 +8,20 @@ import { Board, Tile } from './board.tsx';
 import { Game } from './game.tsx';
 import { LeaveForGood } from './leave.tsx';
 import { Link, connectEarly, leaveForGood, type Guessed, type LinkStatus } from './link.ts';
+import { PastGrids, Review } from './past.tsx';
 import { RoomLink } from './share.tsx';
 import { SizeMenu } from './size.tsx';
 
-const roomInAddress = () => roomName(decodeURIComponent(location.hash.slice(1)));
+/** #room, #room/past, #room/past/12, or #room/past/last */
+const place = () => { const [room = '', page, grid] = decodeURIComponent(location.hash.slice(1)).split('/'); return { room: roomName(room), past: page === 'past', grid: grid === 'last' ? 'last' as const : Number(grid) || null }; };
 const suggestRoom = () => { const words = CARDS.flatMap((c) => [...c.front, ...c.back]).filter((w) => w.length < 9 && !w.includes(' ')), w = () => words[Math.floor(Math.random() * words.length)]!; return `${w()}-${w()}`; };
 
 function App() {
-  const [room, setRoom] = useState(roomInAddress);
+  const [{ room, past, grid }, setPlace] = useState(place);
   const [name, setName] = useState(myName);
   const [, redraw] = useReducer((n: number) => n + 1, 0);
   useEffect(() => {
-    const go = () => setRoom(roomInAddress());
+    const go = () => setPlace(place());
     addEventListener('hashchange', go);
     return () => removeEventListener('hashchange', go);
   }, []);
@@ -27,9 +29,10 @@ function App() {
   const enter = (r: string, n: string, size?: number) => {
     setSize(size);
     rememberName(n); setName(n); rememberRoom(r);
-    location.hash = r; setRoom(r);
+    location.hash = r; setPlace(place());
     redraw(0); // the room may be one that was left, at the same address
   };
+  if (room && past) return typeof grid === 'number' ? <Review room={room} id={grid} /> : <PastGrids room={room} last={grid === 'last'} />;
   if (!room || !name || hasLeft(room)) return <Welcome key={room} room={room} name={name} enter={enter} />;
   return <Room key={room} room={room} name={name} size={size} rename={(n) => { rememberName(n); setName(n); }} />;
 }

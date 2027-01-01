@@ -37,8 +37,6 @@ export const toldServer = (room: string) => save('untold', untold().filter((r) =
 
 /** The server: this page's own in development, else the one the site was built for. */
 declare const GAME_SERVER: string;
-export const playUrl = (room: string) => {
-  const own = ['localhost', '127.0.0.1'].includes(location.hostname) || !GAME_SERVER;
-  const base = own ? location.origin.replace(/^http/, 'ws') : GAME_SERVER;
-  return `${base}/play?room=${encodeURIComponent(room)}`;
-};
+const server = () => (['localhost', '127.0.0.1'].includes(location.hostname) || !GAME_SERVER ? location.origin.replace(/^http/, 'ws') : GAME_SERVER);
+export const playUrl = (room: string) => `${server()}/play?room=${encodeURIComponent(room)}`;
+export const pastUrl = (room: string, grid?: number) => `${server().replace(/^ws/, 'http')}/past?room=${encodeURIComponent(room)}${grid ? `&grid=${grid}` : ''}`;

@@ -1,13 +1,15 @@
 // The real server with real WebSockets: what the core can't show by itself.
 import { afterEach, expect, test } from 'bun:test';
-import { copyFileSync, mkdtempSync, readFileSync, readdirSync, rmSync, writeFileSync } from 'node:fs';
+import { Database } from 'bun:sqlite';
+import { copyFileSync, mkdtempSync, readdirSync, rmSync, writeFileSync } from 'node:fs';
 import { tmpdir } from 'node:os';
 import { join } from 'node:path';
 import { AWAY_AFTER, newRoom, step, viewFor, type View } from '../core/game.ts';
+import { turnsOf } from '../core/record.ts';
 import { CLOSED_IDLE, CLOSED_LEFT, VERSION, roomName, type Sent, type ToServer } from '../core/protocol.ts';
 import { TestClock } from './clock.ts';
 import { serve, type Config } from './server.ts';
-import { FORMAT, fileStore } from './store.ts';
+import { FORMAT, noStore, sqliteStore } from './store.ts';
 
 const ORIGIN = 'https://example.org';
 const cleanup: (() => unknown)[] = [];
@@ -15,7 +17,7 @@ afterEach(async () => { for (const f of cleanup.splice(0).reverse()) await f(); 
 
 function start(more: Partial<Config> = {}) {
   const dir = mkdtempSync(join(tmpdir(), 'griddy-'));
-  const run = () => serve({ port: 0, store: fileStore(dir), origins: [ORIGIN], ...more });
+  const run = () => serve({ port: 0, store: sqliteStore(dir), origins: [ORIGIN], ...more });
   let server = run();
   cleanup.push(() => rmSync(dir, { recursive: true }), () => server.stop());
   return { get port() { return server.port; }, dir, restart: async () => { await server.stop(); server = run(); } };
@@ -117,7 +119,7 @@ test('the game survives the server stopping', async () => {
 test('the game goes on when it cannot be saved', async () => {
   const log = console.error; console.error = () => {};
   cleanup.push(() => { console.error = log; });
-  const s = start({ store: { load: () => null, save: () => { throw new Error('disk full'); } } });
+  const s = start({ store: { ...noStore, save: () => { throw new Error('disk full'); } } });
   const ana = new Page(s.port, 'Ana'), ben = new Page(s.port, 'Ben');
   await until(() => ben.view?.players.length === 2 && ana.view);
   ana.clue('salty');
@@ -137,7 +139,7 @@ test('a game saved by any earlier version carries on', () => {
     const dir = mkdtempSync(join(tmpdir(), 'griddy-'));
     cleanup.push(() => rmSync(dir, { recursive: true }));
     copyFileSync(`${saves}${format}.json`, join(dir, 'old.json'));
-    const s = fileStore(dir).load('old')!;
+    const s = sqliteStore(dir).load('old')!;
     expect([s.rows, s.guesses.map((g) => g.word), Object.values(s.players).map((p) => p.name)]).toEqual([['avocado', 'suitcase', 'president', 'mountain'], ['salty'], ['Ana', 'Ben']]);
     // A changed State needs a new format, an upgrade and an example.
     expect(Object.keys(s).sort()).toEqual(Object.keys(newRoom(1)).sort());
@@ -152,11 +154,40 @@ test('a save that cannot be read is set aside, not written over', () => {
   const dir = mkdtempSync(join(tmpdir(), 'griddy-'));
   const log = console.error; console.error = () => {};
   cleanup.push(() => { console.error = log; }, () => rmSync(dir, { recursive: true }));
-  for (const bad of ['{"format":999,"state":{}}', 'half a fi']) {
-    writeFileSync(join(dir, 'den.json'), bad);
-    expect(fileStore(dir).load('den')).toBeNull();
-    expect(readdirSync(dir).some((f) => f.startsWith('den.unread-') && readFileSync(join(dir, f), 'utf8') === bad)).toBe(true);
-  }
+  writeFileSync(join(dir, 'den.json'), '{"format":999,"state":{"from":"the future"}}');
+  const store = sqliteStore(dir);
+  expect(store.load('den')).toBeNull();
+  expect(new Database(join(dir, 'griddy.sqlite')).query('SELECT name, format, state FROM unread').all()).toEqual([{ name: 'den', format: 999, state: '{"from":"the future"}' }]);
+  store.close();
+});
+
+test('every grid is recorded, and can be looked back at once it is finished with', async () => {
+  const clock = new TestClock(), s = start({ clock });
+  const get = async (q: string) => { const r = await fetch(`http://localhost:${s.port}/past?${q}`, { headers: { origin: ORIGIN } }); return r.ok ? r.json() as any : r.status; };
+  const ana = new Page(s.port, 'Ana'), ben = new Page(s.port, 'Ben');
+  await until(() => ben.view?.players.length === 2 && ana.view);
+  const square = ana.view!.me.square!, rows = ana.view!.rows;
+  ana.clue('salty');
+  const clue = await until(() => ben.view!.clue);
+  ben.say({ type: 'pick', clue: clue.id, square });
+  await until(() => ana.view!.clue!.picks.length);
+  clock.advance(4000);
+  ben.say({ type: 'guess', clue: clue.id, word: 'salty', square });
+  await until(() => ana.view!.solved.length);
+  expect(await get('room=den')).toEqual([]); // still being played: its record has secrets
+  expect(await get('room=den&grid=1')).toBe(404);
+  await s.restart(); // the record goes on across a restart
+  const back = new Page(s.port, 'Ana');
+  await until(() => back.view);
+  back.say({ type: 'newGrid', round: 1, size: 5 });
+  await until(() => back.view!.round === 2);
+  const [past, ...rest] = await get('room=den');
+  expect(rest).toEqual([]);
+  expect({ ...past, players: past.players.sort() }).toMatchObject({ rows, size: 5, right: 1, guessed: 1, over: false, players: ['Ana', 'Ben'] });
+  const turns = turnsOf((await get(`room=den&grid=${past.id}`)).facts);
+  expect(turns).toMatchObject([{ word: 'salty', name: 'Ana', square, votes: [{ name: 'Ben', square }], guess: { name: 'Ben', right: true } }]);
+  expect(turns[0]!.to! - turns[0]!.from).toBe(4000);
+  expect(await get(`room=elsewhere&grid=${past.id}`)).toBe(404);
 });
 
 test('leaving for good is seen by the others at once, and can be done without joining first', async () => {

@@ -4,8 +4,9 @@
 //   URL=https://… DELAY=60 bun run speed           a deployed site, with 60 ms more each way
 import { chromium, type Page } from 'playwright-core';
 import { serve } from '../server/server.ts';
+import { noStore } from '../server/store.ts';
 
-const server = process.env.URL ? null : serve({ port: 0, store: { load: () => null, save() {} }, origins: [], webDir: 'dist' });
+const server = process.env.URL ? null : serve({ port: 0, store: noStore, origins: [], webDir: 'dist' });
 const site = process.env.URL ?? `http://localhost:${server!.port}/`, delay = Number(process.env.DELAY ?? 0);
 const room = `speed-${Date.now().toString(36)}`;
 const browser = await chromium.launch({ executablePath: process.env.CHROMIUM ?? '/usr/bin/chromium' });

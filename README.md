@@ -15,10 +15,13 @@ A room is a link. Anyone who opens it is playing. You can belong to many rooms: 
 - A player who disconnects or goes to another room shows as away after 5 seconds, and keeps their square, clue and votes until they leave for good (or stay away for 30 days). Nobody's absence holds up the others.
 - The game can't get stuck. While two people are here, one of them always has a move, and every clue or guess brings the end nearer. `core/game.test.ts` checks both over random games.
 
+Every grid is recorded. *Past grids* in the menu lists the finished ones, and any of them can be gone through clue by clue, guessing for yourself before seeing what the group did. Anyone with the room's link can see its past grids; the one being played is not listed, because its record has everyone's secrets.
+
 ## How it is built
 
 - `core/game.ts` is the whole game: plain data and pure functions. `step(state, event, now)` gives the next state or the reason a move was refused, and `viewFor(state, player, now)` gives what one screen may show. It knows nothing about sockets, clocks or files. `core/cards.ts` has the word cards and how they turn, and `core/protocol.ts` the messages.
-- `server/` holds the rooms: who is connected, when to tick, and sending each player their own view after every change. Each room is saved as one JSON file, so a stopped machine forgets nothing.
+- `core/record.ts` turns each move into facts to keep for good (who held what, every clue, vote and guess, and when) by comparing the game before and after, and reads them back for the review pages. The facts need no rules to understand, so they outlive changes to the rules.
+- `server/` holds the rooms: who is connected, when to tick, and sending each player their own view after every change. One SQLite file keeps each room as it is now and a record of every grid played, so a stopped machine forgets nothing.
 - `web/` shows the latest view and sends moves. It decides no rules, and never receives a secret its player should not know.
 
 ## Working on it

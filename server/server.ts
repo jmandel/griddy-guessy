@@ -57,6 +57,13 @@ export function serve({ port, store, origins, webDir, maxConnections = 500, maxP
         const data = { room, address, id: null, connection: null!, allowance: BURST, allowanceAt: now, playedAt: now, moves: 0 };
         return server.upgrade(req, { data }) ? undefined : new Response('This address is for WebSockets.', { status: 426 });
       }
+      if (url.pathname === '/past') {
+        // Anyone who can name a room can join it, so they can look back at it.
+        const room = roomName(url.searchParams.get('room') ?? ''), grid = Number(url.searchParams.get('grid'));
+        const origin = req.headers.get('origin'), headers = origin && mayConnect(req, url) ? { 'access-control-allow-origin': origin, vary: 'origin' } : undefined;
+        const found = grid ? store.record(room, grid) : store.past(room);
+        return found ? Response.json(found, { headers }) : new Response('No such grid.', { status: 404, headers });
+      }
       if (webDir) {
         const path = normalize(decodeURIComponent(url.pathname)).replace(/^(\.\.[/\\])+/, '');
         const file = Bun.file(join(webDir, path.endsWith('/') ? `${path}index.html` : path));

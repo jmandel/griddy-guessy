@@ -30,7 +30,7 @@ export function ClueOnTable({ view, ...does }: Props) {
   );
 }
 
-function Word({ text }: { text: string }) {
+export function Word({ text }: { text: string }) {
   const { stretch, width } = useFit(text, 78);
   return <b style={{ fontStretch: `${stretch}%`, '--w': width.toFixed(3) }}>{text}</b>;
 }

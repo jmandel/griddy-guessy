@@ -2,6 +2,7 @@ import { describe, expect, test } from 'bun:test';
 import { AWAY_AFTER, FORGOTTEN_AFTER, MAX_MEMBERS, MAX_PLAYERS, isOver, label, newRoom, nextChange, openSquares, step, viewFor, type Event, type Square, type State } from './game.ts';
 import { CARDS, wordShown } from './cards.ts';
 import { predict } from './predict.ts';
+import { changes, factsSoFar, resultOf, turnsOf, type At, type Fact } from './record.ts';
 
 /** A room being played: players are known by name, and time is a number. */
 class Room {
@@ -553,5 +554,60 @@ describe('always', () => {
 
   test('the same seed and moves give the same game', () => {
     expect(chaos(9, 200, () => {}).state).toEqual(chaos(9, 200, () => {}).state);
+  });
+});
+
+describe('the record', () => {
+  /** Play while keeping the record, as the server does. */
+  class Recorded extends Room {
+    facts: At<Fact>[] = factsSoFar(this.state).map((f) => ({ ...f, at: this.now }));
+    override do(event: Event) {
+      const before = this.state;
+      super.do(event);
+      const facts = before.round === this.state.round ? changes(before, this.state) : ((this.facts = []), factsSoFar(this.state));
+      this.facts.push(...facts.map((f) => ({ ...f, at: this.now })));
+      return this;
+    }
+  }
+
+  test('a clue’s whole story can be read back: who held it, each vote, and the guess', () => {
+    const r = new Recorded().join('Ana', 'Ben', 'Cy', 'Dee').give(7, 'Ana', 'Dee').give(8, 'Ben').give(9, 'Cy');
+    r.clue('Ana', 'slaty').clue('Ana', 'salty');
+    const pick = (id: string, square: Square | null) => { r.wait(1000); r.do({ type: 'pick', id, clue: r.clueBy('Ana').id, square }); };
+    pick('Ben', 3); pick('Cy', 4); pick('Ben', 7); pick('Cy', null);
+    r.wait(2000).guess('Ben', 'Ana');
+    const [turn, ...rest] = turnsOf(r.facts);
+    expect(rest).toEqual([]);
+    expect(turn).toMatchObject({ name: 'Ana', word: 'salty', was: ['slaty'], square: 7, same: ['Dee'], end: 'guessed', guess: { name: 'Ben', square: 7, right: true }, standing: [{ name: 'Ben', square: 7 }] });
+    expect(turn!.votes.map((v) => [v.name, v.square])).toEqual([['Ben', 3], ['Cy', 4], ['Ben', 7], ['Cy', null]]);
+    expect(turn!.to! - turn!.from).toBe(6000);
+  });
+
+  test('clues taken back, filled in or never guessed are all there', () => {
+    const r = new Recorded().join('Ana', 'Ben').give(1, 'Ana').give(2, 'Ben').clue('Ana', 'oops').takeBack('Ana').give(5, 'Ana', 'Ben').clue('Ben', 'twin').give(6, 'Ana').give(7, 'Ben').clue('Ana', 'last');
+    expect(turnsOf(r.facts).map((t) => [t.word, t.end, t.same])).toEqual([['oops', 'taken back', []], ['twin', 'filled', ['Ana']], ['last', 'never guessed', []]]);
+    expect(resultOf(r.facts, 5)).toEqual({ right: 1, guessed: 1, over: false, players: ['Ana', 'Ben'] });
+  });
+
+  test('whatever happens, the record tells the same story as the game', () => {
+    const names = ['Ana', 'Ben', 'Cy', 'Dee'];
+    for (let seed = 1; seed <= 120; seed++) {
+      const r = new Recorded(seed, seed % 2 ? 4 : 5);
+      let x = seed * 104729 + 1;
+      const pick = (n: number) => { x = (x * 48271) % 2147483647; return x % n; };
+      for (let i = 0; i < 200; i++) {
+        const id = names[pick(4)]!, what = pick(30), c = r.state.clue;
+        if (what < 5) r.join(id); else if (what < 7) r.drop(id); else if (what < 8) r.leave(id); else if (what < 15) r.clue(id, `w${i}`);
+        else if (what < 20 && c) r.do({ type: 'pick', id, clue: c.id, square: pick(5) ? pick(16) : null });
+        else if (what < 26 && c) r.do({ type: 'guess', id, clue: c.id, word: c.word, square: pick(3) ? c.square : pick(16) });
+        else if (what === 26 && c) r.takeBack(c.by); else if (what === 27) r.wait([100, AWAY_AFTER, FORGOTTEN_AFTER][pick(3)]!);
+        else if (what === 28 && pick(4) === 0) r.newGrid(id);
+        const turns = turnsOf(r.facts), s = r.state, now = turns.at(-1);
+        expect(turns.filter((t) => t.end === 'guessed' || t.end === 'filled').map((t) => [t.word, t.name, t.square, t.guess?.square ?? t.square, t.guess?.name ?? null])).toEqual(s.guesses.map((g) => [g.word, g.name, g.square, g.guess, g.guesser]));
+        if (s.clue) expect([now!.word, now!.square, now!.end, now!.standing.map((v) => v.square).sort()]).toEqual([s.clue.word, s.clue.square, 'never guessed', Object.entries(s.clue.picks).map(([, sq]) => sq).sort()]);
+        else expect(now?.end).not.toBe('never guessed');
+        expect(resultOf(r.facts, s.size).over).toBe(isOver(s));
+      }
+    }
   });
 });
