@@ -1,14 +1,15 @@
 import { render } from 'preact';
 import { useEffect, useReducer, useRef, useState } from 'preact/hooks';
 import { roomName } from '../core/protocol.ts';
-import type { View } from '../core/game.ts';
+import { MAX_NAME, type View } from '../core/game.ts';
 import { CARDS } from '../core/cards.ts';
 import { forgetRoom, hasLeft, isCarried, myName, myRooms, playUrl, rememberName, rememberRoom, token, toldServer, untold } from './device.ts';
 import { Board, Tile } from './board.tsx';
 import { Game } from './game.tsx';
-import { HowToInstall, Install } from './install.tsx';
+import { HowToInstall, InstallOffer } from './install.tsx';
 import { LeaveForGood } from './leave.tsx';
 import { Link, connectEarly, leaveForGood, type Guessed, type LinkStatus } from './link.ts';
+import { InEveryRoom, Sheet } from './menu.tsx';
 import { renewNotify } from './notify.tsx';
 import { PastGrids, Review } from './past.tsx';
 import { RoomLink } from './share.tsx';
@@ -38,29 +39,32 @@ function App() {
     location.hash = r; setPlace(place());
     redraw(0); // the room may be one that was left, at the same address
   };
+  const rename = (n: string) => { rememberName(n); setName(n); };
   if (adding) return <HowToInstall />;
   if (room && past) return typeof grid === 'number' ? <Review room={room} id={grid} /> : <PastGrids room={room} last={grid === 'last'} />;
-  if (!room || !name || hasLeft(room)) return <Welcome key={room} room={room} name={name} enter={enter} />;
-  return <Room key={room} room={room} name={name} size={size} rename={(n) => { rememberName(n); setName(n); }} />;
+  if (!room || !name || hasLeft(room)) return <Welcome key={room} room={room} name={name} rename={rename} enter={enter} />;
+  return <Room key={room} room={room} name={name} size={size} rename={rename} />;
 }
 
 /** The home page, or the door of a room for someone with no name yet. */
-function Welcome({ room, name, enter }: { room: string; name: string; enter(room: string, name: string, size?: number): void }) {
+function Welcome({ room, name, rename, enter }: { room: string; name: string; rename(name: string): void; enter(room: string, name: string, size?: number): void }) {
+  const [menu, setMenu] = useState(false);
   const [draft, setDraft] = useState(name);
   const [newRoom, setNewRoom] = useState(suggestRoom);
   const [size, setSize] = useState(5);
   const [rooms, setRooms] = useState(myRooms), back = !room && rooms.length > 0;
+  const named = !room && !!name; // it is in the menu, then
   const target = room || roomName(newRoom);
   useEffect(() => { const t = setTimeout(() => { if (target) connectEarly(playUrl(target)); }, room ? 0 : 300); return () => clearTimeout(t); }, [target]);
   return (
     <main class="welcome">
-      <h1>Griddy Guessy</h1>
-      {back && <><Rooms rooms={rooms} changed={() => setRooms(myRooms())} /><Install /><h2>Start another room</h2></>}
+      <header><h1>Griddy Guessy</h1><button type="button" onClick={() => setMenu(true)}>Menu</button></header>
+      {back && <><Rooms rooms={rooms} changed={() => setRooms(myRooms())} /><InstallOffer /><h2>Start another room</h2></>}
       {!back && <Example />}
       {!back && <p>Everyone holds a secret square. Give a one-word clue that fits both its row and its column, and the others work out which square you have. You win or lose together.</p>}
       {room && hasLeft(room) && <p>You left {room} for good. You can join it again and get a new square.</p>}
-      <form onSubmit={(e) => { e.preventDefault(); if (draft.trim() && target) enter(target, draft.trim(), room ? undefined : size); }}>
-        <label>Your name<input value={draft} onInput={(e) => setDraft(e.currentTarget.value)} maxLength={20} autocomplete="nickname" required /></label>
+      <form onSubmit={(e) => { e.preventDefault(); const said = named ? name : draft.trim(); if (said && target) enter(target, said, room ? undefined : size); }}>
+        {!named && <label>Your name<input value={draft} onInput={(e) => setDraft(e.currentTarget.value)} maxLength={MAX_NAME} autocomplete="nickname" required /></label>}
         {!room && <>
           <div class="pair">
             <label>Room name<input value={newRoom} onInput={(e) => setNewRoom(e.currentTarget.value)} maxLength={40} autocapitalize="off" spellcheck={false} required /></label>
@@ -71,8 +75,9 @@ function Welcome({ room, name, enter }: { room: string; name: string; enter(room
         </>}
         <button class="primary">{room ? `Join ${room}` : myRooms().includes(target) ? 'Go to the room' : 'Create the room'}</button>
       </form>
-      {!room && !back && <Install />}
+      {!room && !back && <InstallOffer />}
       {room && <a href="#">Start a different room</a>}
+      {menu && <Sheet title="Griddy Guessy" close={() => setMenu(false)}><section><InEveryRoom name={named ? name : null} rename={(n) => { rename(n); setMenu(false); }} /></section></Sheet>}
     </main>
   );
 }

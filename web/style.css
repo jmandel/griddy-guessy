@@ -173,10 +173,10 @@ dialog::backdrop { background: #0a0e28a6; }
 .menu h2 { font-size: 1.1rem; overflow-wrap: anywhere; }
 .menu label { color: var(--quiet); font-size: .95rem; } .menu input { color: var(--ink); }
 .menu .line button { flex: none; }
-.menu details, .exits { border-top: 1px solid var(--line); }
-.menu details { margin-bottom: -1.2rem; } .menu details p { margin-bottom: .7rem; }
-.exits { display: grid; gap: .3rem; padding-top: 1rem; } .exits p { margin: 0; color: var(--quiet); } .exits a { display: block; color: var(--ink); font-weight: 600; padding: .3rem 0; }
-.exits .quiet { margin-left: -.4rem; }
+.menu section { display: grid; gap: 1.2rem; } .menu section + section { border-top: 2px solid var(--ink); padding-top: 1rem; }
+.menu section > div > .quiet { margin-left: -.4rem; }
+.menu .hint a { color: var(--ink); }
+.menu details { margin: -.4rem 0; } .menu details p { margin-bottom: .7rem; }
 .leaving { display: grid; gap: .7rem; flex-basis: 100%; padding: .4rem 0 .6rem; } .leaving p { color: var(--ink); }
 /* A switch: off is an empty outline, on is filled and to the right. */
 .switch { display: flex; justify-content: space-between; align-items: center; gap: 1rem; min-height: 2.75rem; font-weight: 600; cursor: pointer; }
@@ -208,6 +208,8 @@ summary { cursor: pointer; font-weight: 600; min-height: 2.75rem; padding: .6rem
 .welcome, .arriving { display: grid; gap: 1.6rem; max-width: 25rem; margin: 0 auto; padding: 1.6rem 1rem 2.5rem; }
 .patient { animation: appear 200ms 500ms ease-out backwards; } /* A room usually opens before this is needed. */
 .welcome h1 { font-size: clamp(2.7rem, 13vw, 3.5rem); line-height: .88; font-weight: 800; font-stretch: 70%; letter-spacing: -.03em; }
+.welcome > header { display: flex; justify-content: space-between; align-items: start; gap: 1rem; }
+.offer { display: grid; gap: .8rem; padding: 1rem; border-radius: .35rem; background: var(--wash); } .offer p { margin: 0; } .offer .line { align-items: center; flex-wrap: wrap; } .offer button { white-space: nowrap; } .offer .line button:first-child { background: var(--ink); color: var(--paper); }
 .welcome form { display: grid; gap: 1.2rem; }
 .welcome label { display: grid; color: var(--quiet); font-size: .95rem; } .welcome input { color: var(--ink); }
 .welcome h2 { font-size: 1rem; }

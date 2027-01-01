@@ -38,6 +38,10 @@ export const rememberName = (name: string) => write('name', name);
 const list = (k: string): string[] => { try { return JSON.parse(read(k) ?? '[]'); } catch { return []; } };
 const save = (k: string, rooms: string[]) => write(k, JSON.stringify(rooms.slice(0, 40)));
 
+/** Asked about keeping the game as an app, they said no. */
+export const declined = () => read('no app') !== null;
+export const decline = () => write('no app', 'yes');
+
 /** Rooms this device has a place in, latest first. */
 export const myRooms = () => list('rooms');
 /** Rooms left for good: only pressing Join goes back to one, never a link,

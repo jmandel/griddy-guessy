@@ -2,8 +2,8 @@
 // has. Most can do it from a button. Apple's only do it from their own menus,
 // and there the app starts with none of the browser's storage, so the address
 // it is added with says who you are and which rooms are yours (see device.ts).
-import { useEffect, useReducer } from 'preact/hooks';
-import { carried, installed, onIPhone } from './device.ts';
+import { useEffect, useReducer, useState } from 'preact/hooks';
+import { carried, decline, declined, installed, onIPhone } from './device.ts';
 
 interface Offer extends Event { prompt(): Promise<unknown> }
 let offer: Offer | null = null;
@@ -16,7 +16,7 @@ const onMac = () => navigator.vendor.startsWith('Apple') && !onIPhone() && Numbe
 const onFirefoxPhone = () => /Android.*Firefox/.test(navigator.userAgent);
 
 /** A way to add the game, or nothing where there is none or it is done. */
-export function Install() {
+function useInstall() {
   const [, redraw] = useReducer((n: number) => n + 1, 0);
   useEffect(() => { listeners.add(redraw as () => void); return () => { listeners.delete(redraw as () => void); }; }, []);
   if (installed()) return null;
@@ -25,6 +25,21 @@ export function Install() {
   if (!onIPhone() && !onMac() && !onFirefoxPhone()) return null;
   // (Loaded afresh, so that the address it is added with is this one.)
   return <button type="button" onClick={() => { location.hash = carried(); location.reload(); }}>{onMac() ? 'Add to Dock' : 'Add to Home Screen'}</button>;
+}
+
+export const Install = () => useInstall();
+
+/** The same, where people will see it, until they say no. */
+export function InstallOffer() {
+  const [no, setNo] = useState(declined);
+  const button = useInstall();
+  if (no || !button) return null;
+  return (
+    <div class="offer">
+      <p><b>Keep Griddy Guessy as an app.</b> It opens from its own icon, straight to your rooms, and it can tell you when there is a clue.</p>
+      <div class="line">{button}<button type="button" class="quiet" onClick={() => { decline(); setNo(true); }}>No thanks</button></div>
+    </div>
+  );
 }
 
 /** What to press, for browsers with no button for it. */

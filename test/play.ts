@@ -180,10 +180,13 @@ try {
   await safari.getByRole('button', { name: 'Menu' }).click(); await safari.waitForTimeout(400); await shot(safari, '10-iphone-menu');
   await safari.getByRole('button', { name: 'Add to Home Screen' }).click(); await safari.getByText('come with it').waitFor(); await shot(safari, '10-iphone-add');
   const address = safari.url(), app = await iPhone(true, address);
-  await app.getByRole('link', { name: room }).waitFor(); await shot(app, '10-iphone-app');
+  await app.getByRole('link', { name: room }).waitFor(); await app.waitForTimeout(300); await shot(app, '10-iphone-app');
+  check(!(await app.locator('.offer').count()) && await safari.goto(site).then(() => safari.locator('.offer').waitFor()).then(() => true), 'a browser that can add the game offers to, and the app itself does not');
+  await safari.getByRole('button', { name: 'No thanks' }).click(); await safari.reload(); await safari.locator('.welcome nav').waitFor(); check(!(await safari.locator('.offer').count()), 'and “No thanks” is remembered');
+  await app.getByRole('button', { name: 'Menu' }).click(); await app.getByLabel('Your name').fill('Evie'); await app.getByRole('button', { name: 'Save' }).click();
   check(!app.url().includes('me='), 'an app on a Home Screen starts with the rooms of the browser it was added from');
   await app.getByRole('link', { name: room }).click(); await app.waitForSelector('.game');
-  check((await mySquare(app)) === eves && await app.locator('.people').getByText('Eve').count() === 0, 'and is the same player there, with the same square');
+  check((await mySquare(app)) === eves && await app.locator('.people').getByText('Ev').count() === 0, 'and is the same player there, with the same square');
   check(!(await app.getByRole('button', { name: 'Add to Home Screen' }).count()), 'an app is not asked to add itself again');
   const friend = await iPhone(false, address); await friend.getByText('come with it').waitFor(); await friend.waitForFunction((was) => location.href !== was, address);
   await friend.goto(`${site}#${room}`); await friend.reload(); await friend.getByRole('button', { name: `Join ${room}` }).waitFor();
