@@ -213,11 +213,13 @@ summary { cursor: pointer; font-weight: 600; min-height: 2.75rem; padding: .6rem
 .welcome h2 { font-size: 1rem; }
 .roomLink { display: flex; flex-wrap: wrap; gap: .5rem 1rem; align-items: center; justify-content: space-between; } .roomLink output { flex: 1 1 9rem; }
 .roomLink output { font-weight: 600; overflow-wrap: anywhere; }
+.welcome ol { display: grid; gap: .8rem; margin: 0; padding-left: 1.3rem; font-size: 1.1rem; }
+.shareIcon { width: 1em; height: 1.2em; vertical-align: -.2em; fill: none; stroke: currentColor; stroke-width: 1.8; stroke-linecap: round; stroke-linejoin: round; }
 .note { color: var(--quiet); font-size: .95rem; }
 .welcome form > .primary { margin-top: .4rem; }
 .welcome nav p { color: var(--quiet); font-size: .95rem; margin: .2rem 0 .4rem; }
-.welcome li { display: flex; flex-wrap: wrap; align-items: center; justify-content: space-between; border-top: 1px solid var(--line); }
-.welcome li a { padding: .6rem 0; font-weight: 600; flex: 1; }
+.welcome nav li { display: flex; flex-wrap: wrap; align-items: center; justify-content: space-between; border-top: 1px solid var(--line); }
+.welcome nav li a { padding: .6rem 0; font-weight: 600; flex: 1; }
 .example { --label: 7rem; --head: 4.2rem; --word: 1.5rem; }
 .example .square { aspect-ratio: 1.3; }
 .example .filled { animation: land 460ms 420ms cubic-bezier(.2, 1.5, .4, 1) backwards; }

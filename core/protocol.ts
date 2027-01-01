@@ -3,9 +3,14 @@
 
 import { SIZES, type Square, type View } from './game.ts';
 
-/** Raise this when the messages or the view change. A page from before then
- *  is told to fetch itself again. */
+/** Raise this when the messages or the view change. */
 export const VERSION = 3;
+/** The oldest pages that still work with this server. One from before then can
+ *  only be told to fetch itself again, which leaves its player waiting until
+ *  the new page is published, a minute or so after the server. So raise this
+ *  one update later than the change that needs it: by then the pages people
+ *  have open will have renewed themselves (see web/update.ts). */
+export const OLDEST = 2;
 
 export type ToServer =
   /** `token` is this device's secret: it is how the same player comes back.

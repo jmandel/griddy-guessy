@@ -6,7 +6,7 @@ import { tmpdir } from 'node:os';
 import { join } from 'node:path';
 import { AWAY_AFTER, label, newRoom, step, viewFor, type View } from '../core/game.ts';
 import { turnsOf } from '../core/record.ts';
-import { CLOSED_IDLE, CLOSED_LEFT, VERSION, roomName, type Sent, type ToServer } from '../core/protocol.ts';
+import { CLOSED_IDLE, CLOSED_LEFT, OLDEST, VERSION, roomName, type Sent, type ToServer } from '../core/protocol.ts';
 import { TestClock } from './clock.ts';
 import { AWAY_FOR, asSubscription, webPush } from './notify.ts';
 import { serve, type Config } from './server.ts';
@@ -209,7 +209,21 @@ test('leaving for good is seen by the others at once, and can be done without jo
   await until(() => ben.view!.players.length === 1);
 });
 
-test('a page from before an update is told to reload, and does not join', async () => {
+test('the page people have open when the server is updated goes on working', async () => {
+  const s = start(), ana = new Page(s.port, 'Ana');
+  await until(() => ana.view);
+  const ws = new WebSocket(`ws://localhost:${s.port}/play?room=den`, { headers: { origin: ORIGIN } } as any);
+  let solved = 0, told = '';
+  ws.onmessage = ({ data }) => { const m = JSON.parse(data); told = m.type; solved = m.view?.solved.length ?? solved; };
+  ws.onopen = () => ws.send(JSON.stringify({ type: 'hello', version: OLDEST, token: 'token-of-Old-0123456789', name: 'Old' }));
+  await until(() => ana.view!.players.length === 2);
+  ana.clue('salty'); await until(() => ana.view!.clue || ana.view!.solved.length); const { clue } = ana.view!;
+  if (clue) ws.send(JSON.stringify({ type: 'guess', clue: clue.id, word: 'salty', square: clue.square }));
+  await until(() => solved === 1);
+  expect(told).toBe('view');
+});
+
+test('a page from long before is told to reload, and does not join', async () => {
   const s = start();
   const told = await new Promise((done) => {
     const ws = new WebSocket(`ws://localhost:${s.port}/play?room=den`, { headers: { origin: ORIGIN } } as any);

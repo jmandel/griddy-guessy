@@ -3,6 +3,7 @@ import { MAX_NAME, MAX_WORD, label, whyNotClue, wordsOf, type Square, type View 
 import type { Subscribed, ToServer } from '../core/protocol.ts';
 import { Board, Tile } from './board.tsx';
 import { ClueOnTable } from './clue.tsx';
+import { Install } from './install.tsx';
 import { LeaveForGood } from './leave.tsx';
 import { NotifySwitch } from './notify.tsx';
 import { RoomLink, ShareLink } from './share.tsx';
@@ -280,6 +281,7 @@ function Menu({ room, view, send, rename, tell, leaveForGood, close }: Pick<Prop
           <label>Your name<span class="line"><input value={name} onInput={(e) => setName(e.currentTarget.value)} maxLength={MAX_NAME} /><button disabled={!name.trim() || name.trim() === view.me.name}>Save</button></span></label>
         </form>
         <NotifySwitch room={room} tell={tell} />
+        <Install />
         {!view.over && <NewGrid view={view} send={send} done={close} />}
         <p><a class="strong" href={`#${room}/past`}>Past grids</a></p>
         <details>

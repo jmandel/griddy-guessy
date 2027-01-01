@@ -1,6 +1,29 @@
 // What this device remembers: who you are, and the rooms you have been in.
+import { roomName } from '../core/protocol.ts';
+
 const read = (k: string) => { try { return localStorage.getItem(`griddy:${k}`); } catch { return null; } };
 const write = (k: string, v: string) => { try { localStorage.setItem(`griddy:${k}`, v); } catch { /* private browsing */ } };
+
+export const onIPhone = () => /iPhone|iPad|iPod/.test(navigator.userAgent) || (navigator.platform === 'MacIntel' && navigator.maxTouchPoints > 1);
+/** Opened from a Home Screen or a Dock, not in a browser. */
+export const installed = () => matchMedia('(display-mode: standalone)').matches || (navigator as { standalone?: boolean }).standalone === true;
+
+// Apple's apps on a Home Screen start with none of Safari's storage. The
+// address this one was added with (see `carried`) brings it, the first time.
+// Only there: the same address opened in a browser, perhaps sent to a friend
+// by mistake, must not make them this player.
+export const isCarried = () => location.hash.startsWith('#?');
+if (isCarried() && installed()) {
+  const from = new URLSearchParams(location.hash.slice(2)), me = from.get('me') ?? '';
+  if (read('token') === null && /^[0-9a-f]{32}$/.test(me)) {
+    write('token', me);
+    write('name', from.get('name') ?? '');
+    write('rooms', JSON.stringify((from.get('rooms') ?? '').split(',').map(roomName).filter(Boolean)));
+  }
+  history.replaceState(null, '', '#');
+}
+/** Who this is and which rooms are theirs, as an address. */
+export const carried = () => `#?${new URLSearchParams({ rooms: myRooms().join(','), name: myName(), me: token })}`;
 
 function makeToken() {
   const t = [...crypto.getRandomValues(new Uint8Array(16))].map((b) => b.toString(16).padStart(2, '0')).join('');

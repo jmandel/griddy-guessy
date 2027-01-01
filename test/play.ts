@@ -166,6 +166,37 @@ try {
   await tab.getByRole('button', { name: 'Menu' }).click(); await tab.getByRole('button', { name: `Leave ${room} for good` }).click(); await tab.getByRole('button', { name: 'Leave for good', exact: true }).click();
   await tab.waitForSelector('.welcome'); await ana.waitForSelector('.welcome');
   check(!(await ana.getByRole('link', { name: room }).count()), 'joining again works, and leaving in one tab leaves in every tab');
+  // An iPhone's Home Screen app has none of Safari's storage.
+  const iPhone = async (app: boolean, address: string) => {
+    const context = await browser.newContext({ viewport: { width: 390, height: 760 }, hasTouch: true, userAgent: 'Mozilla/5.0 (iPhone; CPU iPhone OS 18_5 like Mac OS X) AppleWebKit/605.1.15 (KHTML, like Gecko) Version/18.5 Mobile/15E148 Safari/604.1' });
+    const page = await context.newPage();
+    if (app) await page.addInitScript(() => Object.defineProperty(navigator, 'standalone', { value: true }));
+    page.on('pageerror', (e) => errors.push(`iPhone: ${e.message}`));
+    await page.goto(address);
+    return page;
+  };
+  const safari = await iPhone(false, `${site}#${room}`); await join_(safari, 'Eve');
+  const eves = await mySquare(safari);
+  await safari.getByRole('button', { name: 'Menu' }).click(); await safari.waitForTimeout(400); await shot(safari, '10-iphone-menu');
+  await safari.getByRole('button', { name: 'Add to Home Screen' }).click(); await safari.getByText('come with it').waitFor(); await shot(safari, '10-iphone-add');
+  const address = safari.url(), app = await iPhone(true, address);
+  await app.getByRole('link', { name: room }).waitFor(); await shot(app, '10-iphone-app');
+  check(!app.url().includes('me='), 'an app on a Home Screen starts with the rooms of the browser it was added from');
+  await app.getByRole('link', { name: room }).click(); await app.waitForSelector('.game');
+  check((await mySquare(app)) === eves && await app.locator('.people').getByText('Eve').count() === 0, 'and is the same player there, with the same square');
+  check(!(await app.getByRole('button', { name: 'Add to Home Screen' }).count()), 'an app is not asked to add itself again');
+  const friend = await iPhone(false, address); await friend.getByText('come with it').waitFor(); await friend.waitForFunction((was) => location.href !== was, address);
+  await friend.goto(`${site}#${room}`); await friend.reload(); await friend.getByRole('button', { name: `Join ${room}` }).waitFor();
+  check(true, 'but the same address opened in someone else’s browser does not make them that player');
+
+  // An app that is never closed still gets the new page.
+  await app.route('**/build.txt', (r) => r.fulfill({ body: '0123456789abcdef' }));
+  const seen = (state: string) => app.evaluate((s) => { Object.defineProperty(document, 'visibilityState', { value: s, configurable: true }); document.dispatchEvent(new Event('visibilitychange')); }, state);
+  await app.evaluate(() => { const then = Date.now(); Date.now = () => then + 120_000; (window as any).old = true; });
+  await seen('hidden'); await seen('visible');
+  await app.waitForFunction(() => !(window as any).old && document.querySelector('.game'));
+  check((await mySquare(app)) === eves, 'coming back to a page that has been updated loads the new one, in the same place');
+
   check(!errors.length, `no page errors ${errors.join(' | ')}`);
   console.log(`\nAll ${checks} checks passed.`);
 } catch (e) {

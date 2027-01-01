@@ -3,22 +3,27 @@ import { useEffect, useReducer, useRef, useState } from 'preact/hooks';
 import { roomName } from '../core/protocol.ts';
 import type { View } from '../core/game.ts';
 import { CARDS } from '../core/cards.ts';
-import { forgetRoom, hasLeft, myName, myRooms, playUrl, rememberName, rememberRoom, token, toldServer, untold } from './device.ts';
+import { forgetRoom, hasLeft, isCarried, myName, myRooms, playUrl, rememberName, rememberRoom, token, toldServer, untold } from './device.ts';
 import { Board, Tile } from './board.tsx';
 import { Game } from './game.tsx';
+import { HowToInstall, Install } from './install.tsx';
 import { LeaveForGood } from './leave.tsx';
 import { Link, connectEarly, leaveForGood, type Guessed, type LinkStatus } from './link.ts';
 import { renewNotify } from './notify.tsx';
 import { PastGrids, Review } from './past.tsx';
 import { RoomLink } from './share.tsx';
 import { SizeMenu } from './size.tsx';
+import { keepUpToDate } from './update.ts';
 
-/** #room, #room/past, #room/past/12, or #room/past/last */
-const place = () => { const [room = '', page, grid] = decodeURIComponent(location.hash.slice(1)).split('/'); return { room: roomName(room), past: page === 'past', grid: grid === 'last' ? 'last' as const : Number(grid) || null }; };
+/** #room, #room/past, #room/past/12, or #room/past/last. (Or #?…, see `carried`.) */
+const place = () => {
+  if (isCarried()) return { room: '', past: false, grid: null, adding: true };
+  const [room = '', page, grid] = decodeURIComponent(location.hash.slice(1)).split('/'); return { room: roomName(room), past: page === 'past', grid: grid === 'last' ? 'last' as const : Number(grid) || null, adding: false };
+};
 const suggestRoom = () => { const words = CARDS.flatMap((c) => [...c.front, ...c.back]).filter((w) => w.length < 9 && !w.includes(' ')), w = () => words[Math.floor(Math.random() * words.length)]!; return `${w()}-${w()}`; };
 
 function App() {
-  const [{ room, past, grid }, setPlace] = useState(place);
+  const [{ room, past, grid, adding }, setPlace] = useState(place);
   const [name, setName] = useState(myName);
   const [, redraw] = useReducer((n: number) => n + 1, 0);
   useEffect(() => {
@@ -33,6 +38,7 @@ function App() {
     location.hash = r; setPlace(place());
     redraw(0); // the room may be one that was left, at the same address
   };
+  if (adding) return <HowToInstall />;
   if (room && past) return typeof grid === 'number' ? <Review room={room} id={grid} /> : <PastGrids room={room} last={grid === 'last'} />;
   if (!room || !name || hasLeft(room)) return <Welcome key={room} room={room} name={name} enter={enter} />;
   return <Room key={room} room={room} name={name} size={size} rename={(n) => { rememberName(n); setName(n); }} />;
@@ -43,13 +49,15 @@ function Welcome({ room, name, enter }: { room: string; name: string; enter(room
   const [draft, setDraft] = useState(name);
   const [newRoom, setNewRoom] = useState(suggestRoom);
   const [size, setSize] = useState(5);
+  const [rooms, setRooms] = useState(myRooms), back = !room && rooms.length > 0;
   const target = room || roomName(newRoom);
   useEffect(() => { const t = setTimeout(() => { if (target) connectEarly(playUrl(target)); }, room ? 0 : 300); return () => clearTimeout(t); }, [target]);
   return (
     <main class="welcome">
       <h1>Griddy Guessy</h1>
-      <Example />
-      <p>Everyone holds a secret square. Give a one-word clue that fits both its row and its column, and the others work out which square you have. You win or lose together.</p>
+      {back && <><Rooms rooms={rooms} changed={() => setRooms(myRooms())} /><Install /><h2>Start another room</h2></>}
+      {!back && <Example />}
+      {!back && <p>Everyone holds a secret square. Give a one-word clue that fits both its row and its column, and the others work out which square you have. You win or lose together.</p>}
       {room && hasLeft(room) && <p>You left {room} for good. You can join it again and get a new square.</p>}
       <form onSubmit={(e) => { e.preventDefault(); if (draft.trim() && target) enter(target, draft.trim(), room ? undefined : size); }}>
         <label>Your name<input value={draft} onInput={(e) => setDraft(e.currentTarget.value)} maxLength={20} autocomplete="nickname" required /></label>
@@ -63,7 +71,7 @@ function Welcome({ room, name, enter }: { room: string; name: string; enter(room
         </>}
         <button class="primary">{room ? `Join ${room}` : myRooms().includes(target) ? 'Go to the room' : 'Create the room'}</button>
       </form>
-      {!room && <Rooms />}
+      {!room && !back && <Install />}
       {room && <a href="#">Start a different room</a>}
     </main>
   );
@@ -75,14 +83,12 @@ function tellServer() {
   for (const room of untold()) void leaveForGood(playUrl(room), token).then((told) => { if (told && hasLeft(room)) toldServer(room); });
 }
 
-function Rooms() {
-  const [rooms, setRooms] = useState(myRooms);
-  if (!rooms.length) return null;
+function Rooms({ rooms, changed }: { rooms: string[]; changed(): void }) {
   return (
     <nav>
       <h2>Your rooms</h2>
       <p>You keep your place in each of these until you leave it for good.</p>
-      <ul>{rooms.map((r) => <li key={r}><a href={`#${r}`} onPointerDown={() => connectEarly(playUrl(r))} onPointerEnter={() => connectEarly(playUrl(r))} onFocus={() => connectEarly(playUrl(r))}>{r}</a><LeaveForGood room={r} leave={() => { leaveRoom(r); setRooms(myRooms()); }} /></li>)}</ul>
+      <ul>{rooms.map((r) => <li key={r}><a href={`#${r}`} onPointerDown={() => connectEarly(playUrl(r))} onPointerEnter={() => connectEarly(playUrl(r))} onFocus={() => connectEarly(playUrl(r))}>{r}</a><LeaveForGood room={r} leave={() => { leaveRoom(r); changed(); }} /></li>)}</ul>
     </nav>
   );
 }
@@ -136,4 +142,4 @@ addEventListener('online', tellServer);
 
 // (An empty touch listener is what makes iPhones show pressed buttons at once.)
 document.addEventListener('touchstart', () => {}, { passive: true });
-void navigator.serviceWorker?.register('worker.js').catch(() => {});
+keepUpToDate();

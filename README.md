@@ -23,6 +23,16 @@ Off until someone turns them on for a room, in its menu, on each device they wan
 
 This is standard Web Push, sent by the server itself, so there is no account to set up anywhere. The server makes its own keys the first time and keeps them with the games. `NOTIFY=off` turns the whole thing off, and `NOTIFY_CONTACT` (a `mailto:` or `https:` address) tells the browsers' push services whom to ask about it.
 
+On an iPhone or iPad, Apple only allows notifications for pages that have been added to the Home Screen.
+
+## On a Home Screen
+
+The menu and the start page offer to add the game to a phone's Home Screen, or to install it on a computer, wherever the browser can. Where only the browser's own menus can do it (iPhones, iPads, Safari on a Mac), the page says what to press. Apps added that way start with none of the browser's storage, so the address they are added with carries the player's name, rooms and place in them (`web/device.ts`). It is only believed by an app that has nothing yet, never by a browser, so sending it to someone by mistake doesn't make them you.
+
+## Updates
+
+The service worker shows notifications and keeps the font. It never keeps the page, so it can't hold an old one back. An app that stays open looks for a new version whenever someone comes back to it (`web/update.ts`). The server and the page are published separately, so a server must go on working with the page before it: see `OLDEST` in `core/protocol.ts`.
+
 ## How it is built
 
 - `core/game.ts` is the whole game: plain data and pure functions. `step(state, event, now)` gives the next state or the reason a move was refused, and `viewFor(state, player, now)` gives what one screen may show. It knows nothing about sockets, clocks or files. `core/cards.ts` has the word cards and how they turn, and `core/protocol.ts` the messages.

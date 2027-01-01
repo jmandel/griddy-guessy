@@ -19,7 +19,12 @@ const css = readFileSync('web/style.css', 'utf8').replace(/\/\*[\s\S]*?\*\//g, '
 let html = readFileSync('web/index.html', 'utf8');
 html = inline(html, '<link rel="stylesheet" href="style.css">', `<style>${css}</style>`);
 html = inline(html, '<script type="module" src="main.js"></script>', `<script type="module">${js}</script>`);
+const build = new Bun.CryptoHasher('sha256').update(html).digest('hex').slice(0, 16);
+html = inline(html, '<meta charset="utf-8">', `<meta charset="utf-8">\n<meta name="build" content="${build}">`);
 writeFileSync('dist/index.html', html);
+writeFileSync('dist/build.txt', build);
+const { start_url, ...here } = JSON.parse(readFileSync('web/manifest.webmanifest', 'utf8'));
+writeFileSync('dist/here.webmanifest', JSON.stringify(here));
 rmSync('dist/main.js');
 for (const f of ['icon.svg', 'icon-192.png', 'icon-512.png', 'badge.png', 'manifest.webmanifest', 'archivo.woff2', 'worker.js']) cpSync(`web/${f}`, `dist/${f}`);
 console.log(`dist/index.html ${(html.length / 1024).toFixed(0)} KB, ${(Bun.gzipSync(html).length / 1024).toFixed(0)} KB compressed`);

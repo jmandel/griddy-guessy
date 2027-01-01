@@ -1,10 +1,9 @@
 // The switch for notifications about a room, and this browser's side of them.
 import { useEffect, useState } from 'preact/hooks';
 import type { Subscribed } from '../core/protocol.ts';
-import { notifyKeyUrl, notifyRooms, rememberNotify, wantsNotify } from './device.ts';
+import { installed, notifyKeyUrl, notifyRooms, onIPhone, rememberNotify, wantsNotify } from './device.ts';
 
 const possible = () => 'serviceWorker' in navigator && 'PushManager' in window && 'Notification' in window;
-const iPhone = () => /iPhone|iPad|iPod/.test(navigator.userAgent) || (navigator.platform === 'MacIntel' && navigator.maxTouchPoints > 1);
 
 /** This browser's address for messages from this server, made if need be. */
 async function subscription(): Promise<Subscribed> {
@@ -30,7 +29,7 @@ export function NotifySwitch({ room, tell }: { room: string; tell(s: Subscribed 
   const [problem, setProblem] = useState<string>();
   useEffect(() => { if (on) setProblem(undefined); }, [on]);
   if (!possible()) {
-    return <p class="hint">{iPhone() ? 'To be told when there is a clue, first add this page to your Home Screen: press the Share button, then Add to Home Screen. Then open it from there and join this room again.' : 'This browser can’t show notifications.'}</p>;
+    return <p class="hint">{onIPhone() && !installed() ? 'To be told when there is a clue, add the game to your Home Screen and open it from there. iPhones and iPads only show notifications for games you have added.' : 'This browser can’t show notifications.'}</p>;
   }
   const turn = async (want: boolean) => {
     setBusy(true); setProblem(undefined);
