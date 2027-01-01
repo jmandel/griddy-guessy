@@ -1,7 +1,7 @@
 import { useEffect, useLayoutEffect, useRef, useState } from 'preact/hooks';
 import { MAX_NAME, MAX_WORD, SIZES, label, wordsOf, type Square, type View } from '../core/game.ts';
 import type { ToServer } from '../core/protocol.ts';
-import { Board, Clue } from './board.tsx';
+import { Board, Tile } from './board.tsx';
 import type { LinkStatus } from './link.ts';
 
 interface Props {
@@ -92,7 +92,7 @@ function Grid({ view, mine, clue, given, tap }: { view: View; mine: Square | nul
         return (
           <button key={`${view.round}-${sq}`} class={`square ${sq === mine ? 'yours' : ''} ${sq === wrong ? 'wrong' : ''}`} data-square={name} tabIndex={sq === Math.min(at, view.size ** 2 - 1) ? 0 : -1} onFocus={() => setAt(sq)} onKeyDown={(e) => arrows(e, sq)} onClick={(e) => tap(sq, e.detail === 0)}
             aria-label={`${name}, ${a} and ${b}${solved ? `: ${solved.word}` : missed ? `: missed, ${missed.word}` : ''}${sq === mine ? ', your square' : ''}`}>
-            {solved ? <Clue text={solved.word} /> : missed ? <Clue missed text={missed.word} />
+            {solved ? <Tile name={name} word={solved.word} /> : missed ? <Tile missed name={name} word={missed.word} />
               : picks.length > 0 && <Tags names={picks.sort((a, b) => +b.you - +a.you).map((p) => (p.you ? 'You' : p.name))} />}
           </button>
         );
@@ -169,7 +169,7 @@ function MyCard({ view, send }: { view: View; send: Props['send'] }) {
   }
   return (
     <form class="mine" onSubmit={(e) => { e.preventDefault(); if (!word.trim()) return; before.current.sent = true; send({ type: 'clue', square, word }); if (given?.word === word.trim()) setChanging(false); }}>
-      <h2><small>Your square is {label(view, square)}</small><span><mark class="across">{a}</mark> and <mark class="down">{b}</mark></span></h2>
+      <h2><small>Your square</small><span><b>{label(view, square)}</b> <mark class="across">{a}</mark> and <mark class="down">{b}</mark></span></h2>
       <div class="line">
         <input ref={input} value={word} onInput={(e) => { before.current.sent = false; setWord(e.currentTarget.value); }} maxLength={MAX_WORD} placeholder="One word" aria-label="Your clue" autocomplete="off" autocapitalize="off" enterkeyhint="send" />
         <button class="primary" disabled={!word.trim()}>{given ? 'Change clue' : 'Give clue'}</button>
@@ -216,7 +216,7 @@ function Over({ view, send }: { view: View; send: Props['send'] }) {
       <NewGrid view={view} send={send} />
       {view.missed.length > 0 && <ul class="misses">{view.missed.map((m) => {
         const [a, b] = wordsOf(view, m.square!);
-        return <li key={m.square}><b>{m.word}</b> was for <mark class="across">{a}</mark> and <mark class="down">{b}</mark>, in {label(view, m.square!)}. The guess was {label(view, m.guess)}.</li>;
+        return <li key={m.square}><b>{m.word}</b> was <b>{label(view, m.square!)}</b>, <mark class="across">{a}</mark> and <mark class="down">{b}</mark>. The guess was <b>{label(view, m.guess)}</b>.</li>;
       })}</ul>}
     </div>
   );

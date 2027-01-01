@@ -52,7 +52,7 @@ async function guess(p: Page, word: string, square: string) {
 async function turn(giver: Page, guesser: Page, word: string, wrong: boolean) {
   const square = (await mySquare(giver))!;
   await giver.getByLabel('Your clue').fill(word); await giver.getByRole('button', { name: 'Give clue' }).click();
-  await guesser.locator('.clues button, .square .filled').filter({ hasText: new RegExp(`^${word}(From|$)`) }).first().waitFor({ timeout: 70_000 });
+  await guesser.locator('.clues button b, .filled > span').filter({ hasText: new RegExp(`^${word}$`) }).first().waitFor({ timeout: 70_000 });
   if (await guesser.locator('.clues button').filter({ hasText: word }).count()) {
     const held = await mySquare(guesser);
     await guess(guesser, word, wrong ? (await guesser.locator(`.square:not(:has(.filled)):not([data-square=${square}], [data-square=${held}])`).first().getAttribute('data-square'))! : square);
@@ -105,7 +105,7 @@ try {
   for (let i = 0; !(await ana.locator('.over').count()); i++) await turn(ana, ben, `clue${i}`, i === 1);
   const score = await ben.locator('.over h2').textContent();
   check(score === '24 of 25 right', `the game reaches its end without Cy: ${score}`);
-  check((await ana.locator('.missed').textContent()) === 'clue1', 'the end shows where the missed clue belonged');
+  check((await ana.locator('.missed > span').textContent()) === 'clue1', 'the end shows where the missed clue belonged');
   await ana.waitForTimeout(400); await shot(ana, '5-over-phone'); await shot(ben, '5-over-laptop');
   await ben.getByRole('button', { name: 'New 4 by 4 grid' }).click();
   await ana.waitForFunction(() => document.querySelectorAll('.game .square').length === 16);

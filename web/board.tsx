@@ -7,13 +7,18 @@ import type { Square } from '../core/game.ts';
 
 const longestWord = (text: string) => Math.max(...text.split(/[\s-]+/).map((w) => w.length));
 
-/** A clue, as large as its square allows: `--w` is its measured width in ems. */
-export function Clue({ text, missed }: { text: string; missed?: boolean }) {
+/** A played card: its coordinate, large, and the clue as large as fits
+ *  (`--w` is the word's measured width in ems). */
+export function Tile({ name, word, missed }: { name: string; word: string; missed?: boolean }) {
   const [, again] = useReducer((n: number) => n + 1, 0);
   useEffect(() => { if (document.fonts.status !== 'loaded') void document.fonts.ready.then(() => again(0)); }, []);
-  const stretch = longestWord(text) >= 10 ? 62 : 72;
-  const width = Math.max(...text.split(' ').map((w) => measure(w, stretch)));
-  return <span class={missed ? 'missed' : 'filled'} style={{ fontStretch: `${stretch}%`, '--w': width.toFixed(3) }}>{text}</span>;
+  const stretch = longestWord(word) >= 9 ? 62 : 75;
+  return (
+    <span class={missed ? 'tile missed' : 'tile filled'}>
+      <b>{name}</b>
+      <span style={{ fontStretch: `${stretch}%`, '--w': measure(word, stretch).toFixed(3) }}>{word}</span>
+    </span>
+  );
 }
 
 const widths = new Map<string, number>();
@@ -54,7 +59,7 @@ export function Board({ rows, cols, crossing, class: cls = '', children }: Props
       <div class="rows">{rows.map((w, i) => <div key={w}><small>{i + 1}</small>{word(w)}</div>)}</div>
       <div class="squares">
         <svg viewBox={`0 0 ${size} ${size}`} preserveAspectRatio="none" aria-hidden="true"><path d={lines} /></svg>
-        <i class="band across" /><i class="band down" />
+        <i class="band across" /><i class="band down" /><i class="band cross" />
         {children}
       </div>
     </div>

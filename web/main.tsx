@@ -4,7 +4,7 @@ import { roomName } from '../core/protocol.ts';
 import type { View } from '../core/game.ts';
 import { CARDS } from '../core/words.ts';
 import { myName, myRooms, playUrl, rememberName, rememberRoom, token } from './device.ts';
-import { Board, Clue } from './board.tsx';
+import { Board, Tile } from './board.tsx';
 import { Game } from './game.tsx';
 import { Link, type LinkStatus } from './link.ts';
 
@@ -54,7 +54,7 @@ function Example() {
   return (
     <div role="img" aria-label="An example: the row “beach” and the column “shovel” cross at the clue “sandcastle”.">
       <Board rows={['jungle', 'beach', 'winter']} cols={['king', 'shovel', 'bird']} crossing={at} class="example">
-        {Array.from({ length: 9 }, (_, sq) => <span key={sq} class="square">{sq === 4 && at === 4 && <Clue text="sandcastle" />}</span>)}
+        {Array.from({ length: 9 }, (_, sq) => <span key={sq} class="square">{sq === 4 && at === 4 && <Tile name="B2" word="sandcastle" />}</span>)}
       </Board>
     </div>
   );
