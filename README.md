@@ -1,0 +1,35 @@
+# Griddy Guessy
+
+A word game for friends, after Cross Clues. The grid has a word for every row and every column. Each player secretly holds one square and gives one clue that fits both of its words. The others work out which square it is.
+
+A room is a link. Anyone who opens it is playing, and can leave at any time.
+
+## Rules
+
+- Everyone holds a random square that has had no clue yet. Two people may hold the same one without knowing.
+- The first to give a clue takes the square. Anyone else who held it is told, gets another square, and sits that clue out, because they know the answer. If everyone else held it, the square is filled in.
+- Every clue gets one guess, from anyone but its giver. A right guess fills the square. A wrong guess uses it up, and the end shows where it belonged.
+- There are no turns. The game is over when every square has had its guess.
+- A player who disconnects shows as away after 5 seconds and has left after a minute. Coming back sooner, they still hold their square. Nobody's absence holds up the others.
+
+## How it is built
+
+- `core/game.ts` is the whole game: plain data and pure functions. `step(state, event, now)` gives the next state or the reason a move was refused, and `viewFor(state, player, now)` gives what one screen may show. It knows nothing about sockets, clocks or files. `core/words.ts` has the word cards, and `core/protocol.ts` the messages.
+- `server/` holds the rooms: who is connected, when to tick, and sending each player their own view after every change. Each room is saved as one JSON file, so a stopped machine forgets nothing.
+- `web/` shows the latest view and sends moves. It decides no rules, and never receives a secret its player should not know.
+
+## Working on it
+
+```
+bun install
+bun run dev      # http://localhost:8080
+bun run test     # the rules, and the server over real WebSockets
+bun run play     # a whole game with three players in real browsers; screenshots in test/shots
+```
+
+`bun run play` needs Chromium (`CHROMIUM=/path`), and plays on a deployed site with `URL=https://…/`.
+
+## Deploying
+
+- One machine for everything: `scripts/deploy-vm.sh <host>`. It is at https://griddy-guessy.exe.xyz now.
+- Page on GitHub Pages and rooms on Fly: `.github/workflows/pages.yml` and `scripts/deploy-fly.sh`. The Fly machine sleeps when nobody is connected.

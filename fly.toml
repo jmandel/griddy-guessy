@@ -1,0 +1,35 @@
+app = "griddy-guessy"
+primary_region = "iad"
+
+[env]
+  PORT = "8080"
+  DATA_DIR = "/data"
+  ORIGINS = "https://joshuamandel.com"
+
+[mounts]
+  source = "griddy_data"
+  destination = "/data"
+
+# Rooms live in one machine's memory (and on its disk), so there is exactly
+# one. It sleeps when nobody is connected and wakes for the next visitor.
+[http_service]
+  internal_port = 8080
+  force_https = true
+  auto_stop_machines = "suspend"
+  auto_start_machines = true
+  min_machines_running = 0
+
+  [http_service.concurrency]
+    type = "connections"
+    soft_limit = 400
+    hard_limit = 500
+
+[[http_service.checks]]
+  path = "/healthz"
+  interval = "30s"
+  timeout = "3s"
+
+[[vm]]
+  cpu_kind = "shared"
+  cpus = 1
+  memory = "256mb"

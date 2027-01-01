@@ -103,8 +103,8 @@ try {
   check((await ana.locator('.missed').textContent()) === 'clue1', 'the end shows where the missed clue belonged');
   await ana.waitForTimeout(400); await shot(ana, '5-over-phone'); await shot(ben, '5-over-laptop');
   await ben.getByRole('button', { name: 'New 4 by 4 grid' }).click();
-  await ana.locator('.square').nth(15).waitFor();
-  check((await ana.locator('.game .square').count()) === 16, 'a new grid of another size reaches everyone');
+  await ana.waitForFunction(() => document.querySelectorAll('.game .square').length === 16);
+  check(true, 'a new grid of another size reaches everyone');
   await ana.getByRole('button', { name: 'Menu' }).click(); await ana.waitForTimeout(200); await shot(ana, '6-menu');
   await ana.getByRole('link', { name: 'Leave the room' }).click(); await ana.waitForSelector('.welcome');
   await ben.getByText('Ana left.').waitFor();
