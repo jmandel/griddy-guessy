@@ -149,27 +149,15 @@ button.square:active { transform: none; background: color-mix(in srgb, var(--ink
 .mine .line .primary { flex: none; }
 .interrupted { padding: 1rem; margin: 0 -1rem; background: var(--wash); }
 
-/* ---- the clues on the table ---- */
-.clues { display: grid; gap: .6rem; --size: 2.2rem; }
-/* A headline: as large as the width allows. */
-.clues.one { --size: 4rem; } .clues.two { --size: 3.1rem; }
-.clues li { container-type: inline-size; background: var(--tile); border-radius: .5rem; padding: .8rem 1rem; box-shadow: inset 0 0 0 1px var(--tile-edge); transition: box-shadow var(--quick); animation: arrive 420ms cubic-bezier(.2, 1.4, .4, 1); }
-.clues .chosen { box-shadow: inset 0 0 0 2px var(--ink); }
-.clues .knew { background: none; }
-.face { display: grid; gap: .15rem; width: 100%; padding: 0; background: none; border-radius: .2rem; text-align: left; font-weight: 400; }
-.face small { font-size: .95rem; color: var(--quiet); }
-.clues b { font-size: min(var(--size), calc(96cqw / var(--w))); font-weight: 800; line-height: 1; letter-spacing: -.025em; white-space: nowrap; padding-bottom: .06em; }
-.clues .knew b { font-weight: 500; }
-/* Three or more: a line each, so your own square stays near. */
-.many li { padding: .55rem .9rem; } .clues.many { gap: .4rem; }
-.many .face { display: flex; flex-direction: row-reverse; justify-content: space-between; align-items: baseline; gap: .8rem; }
-.many .face small { text-align: right; } .many b { font-size: min(var(--size), calc(64cqw / var(--w))); }
-.hint { color: var(--quiet); margin-bottom: .4rem; }
-.clues p { color: var(--quiet); margin-top: .25rem; }
-.clues p .quiet { min-height: 0; padding: 0; color: var(--ink); }
-.guessingClue { display: grid; gap: .6rem; animation: appear 200ms ease-out; }
-.guessingClue .line { align-items: center; gap: .8rem; }
-.guessingClue .quiet:first-child { margin-left: -.4rem; }
+/* ---- the clue on the table: a headline, as large as the width allows ---- */
+.clue { --size: 4rem; container-type: inline-size; background: var(--tile); border-radius: .5rem; padding: .8rem 1rem; box-shadow: inset 0 0 0 1px var(--tile-edge); animation: arrive 420ms cubic-bezier(.2, 1.4, .4, 1); }
+.panel .clue h2 { display: grid; gap: .15rem; font-weight: 400; }
+.clue small { font-size: .95rem; color: var(--quiet); }
+.clue b { font-size: min(var(--size), calc(96cqw / var(--w))); font-weight: 800; line-height: 1; letter-spacing: -.025em; white-space: nowrap; padding-bottom: .06em; }
+.clue p { color: var(--quiet); margin-top: .25rem; }
+.links { display: flex; flex-wrap: wrap; gap: 0 1rem; } .links .quiet { min-height: 2.2rem; padding: 0; color: var(--ink); } .links span { align-self: center; }
+.voted { display: grid; gap: .6rem; animation: appear 200ms ease-out; } .voted .line { align-items: center; gap: .8rem; }
+.hint { color: var(--quiet); }
 @keyframes arrive { from { opacity: 0; scale: .8; translate: 0 -1.2rem; } }
 .people { display: grid; gap: .5rem; justify-items: start; color: var(--quiet); }
 .people ul { display: flex; flex-wrap: wrap; gap: .3rem 1.2rem; }
@@ -228,7 +216,7 @@ summary { cursor: pointer; font-weight: 600; min-height: 2.75rem; padding: .6rem
   .panel { padding-top: 5.2rem; }
   .board:not(.example) { --label: 12rem; }
   .mine h2 { font-size: 2rem; }
-  .clues { --size: 2.6rem; } .clues.one { --size: 5rem; } .clues.two { --size: 3.5rem; }
+  .clue { --size: 5rem; }
 }
 @media (min-width: 1500px) and (min-height: 900px) {
   .board:not(.example) { --label: 14rem; --head: 5.6rem; --word: 2.4rem; }

@@ -111,6 +111,12 @@ function Room({ room, name, size, rename }: { room: string; name: string; size?:
       onView: (v, s) => { setView(v); setSending(s); setRefused(null); },
       onRefused: (why) => setRefused({ why, n: ++n }),
       onStatus: setStatus,
+      onOutdated: () => {
+        // At once, then every so often, as the new page may still be on its way.
+        const last = Number(sessionStorage.getItem('griddy:reloaded')), wait = Date.now() - last > 60_000 ? 0 : 15_000;
+        setRefused({ why: 'The game has just been updated. This page will reload by itself.', n: ++n });
+        setTimeout(() => { sessionStorage.setItem('griddy:reloaded', String(Date.now())); location.reload(); }, wait);
+      },
       onLeft: () => { forgetRoom(room); toldServer(room); location.replace('#'); },
     });
     return () => { l.close(); document.title = 'Griddy Guessy'; };

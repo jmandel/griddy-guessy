@@ -3,13 +3,18 @@
 
 import { SIZES, type Square, type View } from './game.ts';
 
+/** Raise this when the messages or the view change. A page from before then
+ *  is told to fetch itself again. */
+export const VERSION = 2;
+
 export type ToServer =
   /** `token` is this device's secret: it is how the same player comes back.
    *  `size` is the first grid's, if this creates the room. */
-  | { type: 'hello'; token: string; name: string; size?: number }
+  | { type: 'hello'; version: number; token: string; name: string; size?: number }
   /** Give up this player's place in the room. Needs no hello first. */
   | { type: 'leave'; token: string }
   | { type: 'clue'; square: Square; word: string }
+  | { type: 'takeBack' }
   | { type: 'pick'; clue: number; square: Square | null }
   | { type: 'guess'; clue: number; word: string; square: Square }
   | { type: 'newGrid'; round: number; size: number }
@@ -17,6 +22,8 @@ export type ToServer =
   | { type: 'ping' };
 
 export type ToPage = { type: 'view'; view: View } | { type: 'refused'; why: string } | { type: 'pong' }
+  /** This page is out of date. */
+  | { type: 'reload' }
   /** This player's place is given up. Said before closing, which can take seconds. */
   | { type: 'left' };
 /** Everything sent to a page says how many of its moves (any message but hello
@@ -40,9 +47,9 @@ export function parseToServer(text: string): ToServer | null {
   let m: any;
   try { m = JSON.parse(text); } catch { return null; }
   switch (m?.type) {
-    case 'hello': return str(m.token, 64) && m.token.length >= 16 && str(m.name, 200) ? { type: 'hello', token: m.token, name: m.name, ...(SIZES.includes(m.size) ? { size: m.size } : {}) } : null;
+    case 'hello': return str(m.token, 64) && m.token.length >= 16 && str(m.name, 200) ? { type: 'hello', version: int(m.version) ? m.version : 0, token: m.token, name: m.name, ...(SIZES.includes(m.size) ? { size: m.size } : {}) } : null;
     case 'leave': return str(m.token, 64) && m.token.length >= 16 ? { type: 'leave', token: m.token } : null;
-    case 'ping': return { type: 'ping' };
+    case 'ping': case 'takeBack': return { type: m.type };
     case 'clue': return int(m.square) && str(m.word, 200) ? { type: 'clue', square: m.square, word: m.word } : null;
     case 'pick': return int(m.clue) && (m.square === null || int(m.square)) ? { type: 'pick', clue: m.clue, square: m.square } : null;
     case 'guess': return int(m.clue) && str(m.word, 200) && int(m.square) ? { type: 'guess', clue: m.clue, word: m.word, square: m.square } : null;

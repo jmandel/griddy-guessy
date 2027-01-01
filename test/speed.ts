@@ -52,10 +52,9 @@ for (let i = 0; i < 8; i++) {
   await Bun.sleep(1400);
   const square = await mine(ana), held = await mine(ben), word = `word${i}`;
   await ana.getByLabel('Your clue').fill(word);
-  const arrives = watch(ben, 'see someone’s clue', `[...document.querySelectorAll('.clues b')].some((b) => b.textContent === '${word}')`);
+  const arrives = watch(ben, 'see someone’s clue', `document.querySelector('.clue b')?.textContent === '${word}'`);
   await tap(ana, 'give a clue', `button('Give clue')`, `document.body.textContent.includes('Your clue for')`);
   await arrives;
-  await tap(ben, 'choose a clue', `$('.clues button.face')`, `$('.guessingClue')`);
   const other = (await ben.evaluate(([a, b]) => [...document.querySelectorAll<HTMLElement>('.square')].find((s) => !s.querySelector('.filled') && ![a, b].includes(s.dataset.square!))!.dataset.square!, [square, held] as const));
   for (const s of [other, square]) await tap(ben, 'vote for a square', `$('[data-square=${s}]')`, `$('[data-square=${s}] .votes')`);
   await Bun.sleep(400);

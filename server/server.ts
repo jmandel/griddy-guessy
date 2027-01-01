@@ -2,7 +2,7 @@
 import { createHash } from 'node:crypto';
 import { join, normalize } from 'node:path';
 import type { ServerWebSocket } from 'bun';
-import { CLOSED_IDLE, parseToServer, roomName, type Sent, type ToPage } from '../core/protocol.ts';
+import { CLOSED_IDLE, VERSION, parseToServer, roomName, type Sent, type ToPage } from '../core/protocol.ts';
 import { realClock, type Clock } from './clock.ts';
 import { Rooms, type Connection } from './rooms.ts';
 import type { Store } from './store.ts';
@@ -83,6 +83,7 @@ export function serve({ port, store, origins, webDir, maxConnections = 500, maxP
         const m = parseToServer(String(raw));
         if (!m) return;
         if (m.type === 'ping') return d.connection.send({ type: 'pong' });
+        if (m.type === 'hello' && m.version !== VERSION) return d.connection.send({ type: 'reload' });
         d.playedAt = now;
         if (m.type === 'hello' || m.type === 'leave') {
           const id = idOf(d.room, m.token);

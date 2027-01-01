@@ -8,8 +8,9 @@ A room is a link. Anyone who opens it is playing. You can belong to many rooms: 
 
 - Everyone holds a random square that has had no clue yet. Two people may hold the same one without knowing.
 - The first to give a clue takes the square. Anyone else who held it is told, gets another square, and sits that clue out, because they know the answer. If everyone else held it, the square is filled in.
+- There is one clue on the table at a time, for everyone to think about. The others can write theirs meanwhile. Whoever gave it can change it or take it back.
 - Anyone but the giver can vote for a square by tapping it, and everyone sees whose votes are where. Tapping your square again locks it in for the whole table: nobody else has to do anything. Every clue gets one guess. A right guess fills the square. A wrong guess uses it up, and the end shows where it belonged.
-- There are no turns. The game is over when every square has had its guess.
+- There are no turns: anyone can give the next clue. The game is over when every square has had its guess.
 - The word cards are two-sided, with two words on each side. They stay in their places for four grids: as laid, turned upside down, flipped over, and turned again. Then new cards are dealt. The box of 50 gives twenty 5 by 5 grids with no word repeated.
 - A player who disconnects or goes to another room shows as away after 5 seconds, and keeps their square, clue and votes until they leave for good (or stay away for 30 days). Nobody's absence holds up the others.
 - The game can't get stuck. While two people are here, one of them always has a move, and every clue or guess brings the end nearer. `core/game.test.ts` checks both over random games.

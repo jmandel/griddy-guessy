@@ -2,7 +2,7 @@
 // back by itself. The game's state is whatever view arrived last.
 import type { View } from '../core/game.ts';
 import { predict } from '../core/predict.ts';
-import { CLOSED_IDLE, type Sent, type ToServer } from '../core/protocol.ts';
+import { CLOSED_IDLE, VERSION, type Sent, type ToServer } from '../core/protocol.ts';
 
 /** 'cut off' only once it has lasted a few seconds: a blip isn't worth a word. */
 export type LinkStatus = 'fine' | 'cut off' | 'paused';
@@ -21,6 +21,8 @@ interface Options {
   onStatus(status: LinkStatus): void;
   /** The player left for good, here or in another tab. */
   onLeft(): void;
+  /** The server has moved on from this version of the page. */
+  onOutdated(): void;
 }
 
 const CUT_OFF_AFTER = 4000, PING_EVERY = 10_000, SILENT_AFTER = 8000, FRESH_FOR = 5000;
@@ -133,7 +135,7 @@ export class Link {
     this.ws?.close();
   }
 
-  private hello() { this.ws!.send(JSON.stringify({ type: 'hello', token: this.o.token, name: this.name, size: this.o.size } satisfies ToServer)); }
+  private hello() { this.ws!.send(JSON.stringify({ type: 'hello', version: VERSION, token: this.o.token, name: this.name, size: this.o.size } satisfies ToServer)); }
 
   private open() {
     clearTimeout(this.retry);
@@ -152,6 +154,7 @@ export class Link {
       this.heardAt = performance.now();
       const m: Sent = JSON.parse(data);
       if (m.type === 'left') { this.close(); return this.o.onLeft(); }
+      if (m.type === 'reload') { this.close(); return this.o.onOutdated(); }
       this.moves = this.moves.filter(({ n }) => n > m.done);
       if (m.type === 'view') {
         this.view = m.view;

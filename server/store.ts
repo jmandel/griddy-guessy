@@ -3,7 +3,7 @@ import { mkdirSync, readFileSync, readdirSync, renameSync, rmSync, statSync, wri
 import { join } from 'node:path';
 import type { State } from '../core/game.ts';
 
-const FORMAT = 2;
+const FORMAT = 3;
 
 export interface Store {
   load(room: string): State | null;
