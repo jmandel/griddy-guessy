@@ -61,7 +61,7 @@ The server is one program with one folder of data, and needs nothing from any pa
 
 - **Any host with containers:** `bun run image`, then `docker run -p 8080:8080 -v games:/data griddy-guessy`.
 - **Any Linux machine over ssh:** `scripts/deploy-vm.sh <host>`.
-- **As it runs now:** the page on GitHub Pages (https://joshuamandel.com/griddy-guessy/), published by `.github/workflows/pages.yml` on every push, and the rooms on Fly (`scripts/deploy-fly.sh`). The Fly machine sleeps when nobody is connected.
+- **As it runs now:** the page on GitHub Pages (https://joshuamandel.com/griddy-guessy/), published by `.github/workflows/pages.yml` on every push, and the rooms on Fly (`scripts/deploy-fly.sh`). The Fly machine sleeps when nobody is connected. So that forgotten tabs don't keep it awake, the server lets go of a room that nobody has had on a screen for 5 minutes, or played in for 30. Each page reconnects by itself when someone looks at it.
 
 If the page is served from a different address than the rooms, build it with `GAME_SERVER=wss://rooms.example.org` and give the server `ORIGINS=https://page.example.org`.
 

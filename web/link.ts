@@ -224,7 +224,11 @@ export class Link {
    *  connection that looks open still is. */
   private wake = () => {
     if (document.visibilityState !== 'visible') return;
-    if (this.paused || !this.ws) { this.paused = false; this.tries = 0; this.open(); }
+    if (this.paused || !this.ws) {
+      // (It is back in a moment: say so only if it isn't.)
+      if (this.paused) { this.o.onStatus('fine'); this.cutOff ||= setTimeout(() => this.o.onStatus('cut off'), CUT_OFF_AFTER) as unknown as number; }
+      this.paused = false; this.tries = 0; this.open();
+    }
     else if (performance.now() - this.heardAt > FRESH_FOR && !this.overdue) this.check();
   };
 }

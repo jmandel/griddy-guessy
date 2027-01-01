@@ -384,6 +384,23 @@ test('a room nobody plays in for half an hour lets go of its connections, so the
   expect(cy.closed).toBeNull();
 });
 
+test('a room on nobody’s screen is let go after five minutes, and one that somebody has open is not', async () => {
+  const clock = new TestClock(), s = start({ clock });
+  const ana = new Page(s.port, 'Ana'), ben = new Page(s.port, 'Ben'), cy = new Page(s.port, 'Cy'), eve = new Page(s.port, 'Eve', 'elsewhere'), dee = new Page(s.port, 'Dee', 'elsewhere');
+  const early = new WebSocket(`ws://localhost:${s.port}/play?room=start-page`, { headers: { origin: ORIGIN } } as any);
+  let earlyClosed = 0; early.onclose = (e) => { earlyClosed = e.code; };
+  await until(() => ana.view?.players.length === 3 && dee.view?.players.length === 2 && early.readyState === WebSocket.OPEN);
+  for (const p of [ana, ben, dee]) p.say({ type: 'looking', on: false });
+  cy.say({ type: 'leave', token: 'token-of-Cy-0123456789' }); // and someone who has left isn't looking
+  await until(() => cy.left); await Bun.sleep(30);
+  clock.advance(4 * 60_000); await Bun.sleep(30);
+  expect([ana.closed, ben.closed, dee.closed]).toEqual([null, null, null]);
+  clock.advance(2 * 60_000);
+  await until(() => ana.closed === CLOSED_IDLE && ben.closed === CLOSED_IDLE && earlyClosed === CLOSED_IDLE);
+  await Bun.sleep(30);
+  expect([eve.closed, dee.closed]).toEqual([null, null]); // Eve is still looking
+});
+
 test('room names make safe links', () => {
   expect(roomName('  Family Night! ')).toBe('family-night');
   expect(roomName('Café №5')).toBe('cafe-no5');

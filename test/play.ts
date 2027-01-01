@@ -204,6 +204,18 @@ try {
   await friend.goto(`${site}#${room}`); await friend.reload(); await friend.getByRole('button', { name: `Join ${room}` }).waitFor();
   check(true, 'but the same address opened in someone else’s browser does not make them that player');
 
+  // A tab in the background is let go, and is back without a word when it is looked at.
+  if (server) {
+    const tab = await iPhone(false, `${site}#alone`); await tab.getByLabel('Your name').fill('Fay'); await tab.getByRole('button', { name: 'Join alone' }).click(); await tab.waitForSelector('.game');
+    const show = (state: string) => tab.evaluate((s) => { Object.defineProperty(document, 'visibilityState', { value: s, configurable: true }); document.dispatchEvent(new Event('visibilitychange')); }, state);
+    const there = async () => ((await (await fetch(`${site}healthz`)).json()) as { connections: number }).connections, before = await there();
+    await show('hidden'); await wait(6 * 60_000); await Bun.sleep(300);
+    check((await there()) < before, 'a room only open in a background tab is disconnected');
+    await tab.evaluate(() => { (window as any).said = ''; setInterval(() => { (window as any).said += document.querySelector('.news')?.textContent ?? ''; }, 1); });
+    await show('visible'); await tab.getByLabel('Your clue').fill('hello'); await Bun.sleep(300); await tab.getByRole('button', { name: 'Give clue' }).click(); await tab.getByText('Your clue for').waitFor();
+    check(!/quiet|connect/.test(await tab.evaluate(() => (window as any).said)), 'and comes straight back, without a message, when it is looked at');
+  }
+
   // An app that is never closed still gets the new page.
   await app.route('**/build.txt', (r) => r.fulfill({ body: '0123456789abcdef' }));
   const seen = (state: string) => app.evaluate((s) => { Object.defineProperty(document, 'visibilityState', { value: s, configurable: true }); document.dispatchEvent(new Event('visibilitychange')); }, state);

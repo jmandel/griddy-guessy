@@ -15,11 +15,14 @@ class Room {
   connections = new Map<Connection, PlayerId>();
   /** The pages someone has in front of them. */
   looking = new Set<Connection>();
+  /** When the last of them went. */
+  lookedAt: number;
   private cancelTick = () => {};
   /** The last state saved: null for a room that is new. */
   private kept: State | null;
 
   constructor(readonly name: string, private store: Store, private clock: Clock, seed: () => number, private moved: (room: Room, before: State) => void, size?: number) {
+    this.lookedAt = clock.now();
     this.kept = store.load(name);
     this.state = this.kept ?? newRoom(seed(), size);
     // Nobody is connected to a room that was just loaded. Whoever was here
@@ -50,6 +53,7 @@ class Room {
 
   sleep() { this.cancelTick(); this.cancelTick = () => {}; }
 
+  drop(c: Connection) { this.connections.delete(c); if (this.looking.delete(c)) this.lookedAt = this.clock.now(); }
   has(id: PlayerId) { return [...this.connections.values()].includes(id); }
   isLooking(id: PlayerId) { return [...this.looking].some((c) => this.connections.get(c) === id); }
 }
@@ -65,8 +69,10 @@ export class Rooms {
     const room = this.rooms.get(roomName), id = room?.connections.get(c);
     if (!room || !id) return;
     if (on) { room.looking.add(c); this.notifier?.looking(roomName, id); }
-    else if (room.looking.delete(c) && !room.isLooking(id)) this.looked.set(`${roomName}\n${id}`, this.clock.now());
+    else if (room.looking.delete(c)) { room.lookedAt = this.clock.now(); if (!room.isLooking(id)) this.looked.set(`${roomName}\n${id}`, this.clock.now()); }
   }
+  /** When anyone last had a room in front of them. */
+  lastLooked(roomName: string) { const room = this.rooms.get(roomName); return !room ? null : room.looking.size ? this.clock.now() : room.lookedAt; }
   private moved = (room: Room, before: State) => this.notifier?.moved(room.name, before, room.state, (id) =>
     room.isLooking(id) ? 'now' : this.looked.get(`${room.name}\n${id}`) ?? room.state.players[id]?.goneSince ?? 0);
 
@@ -88,7 +94,7 @@ export class Rooms {
   private leave(name: string, c: Connection, id: PlayerId) {
     const room = this.open(name);
     const theirs = [...room.connections].filter(([, pid]) => pid === id).map(([other]) => other);
-    for (const other of theirs) room.connections.delete(other);
+    for (const other of theirs) room.drop(other);
     room.apply({ type: 'leave', id });
     for (const other of new Set([c, ...theirs])) { other.send({ type: 'left' }); other.close(CLOSED_LEFT); }
     this.letGo(room);
@@ -100,7 +106,7 @@ export class Rooms {
     this.look(name, c, true); // until the page says otherwise
     const why = room.apply({ type: 'join', id, name: playerName });
     if (why) {
-      room.connections.delete(c);
+      room.drop(c);
       c.send({ type: 'refused', why });
       this.letGo(room);
     }
@@ -111,7 +117,7 @@ export class Rooms {
     const id = room?.connections.get(c);
     if (!room || !id) return;
     this.look(roomName, c, false);
-    room.connections.delete(c);
+    room.drop(c);
     if (!room.has(id)) room.apply({ type: 'disconnect', id });
     this.letGo(room);
   }

@@ -19,6 +19,8 @@ export interface Config {
   maxPerAddress?: number;
   /** Close a connection nobody has played on for this long, so the machine can stop. */
   idleMs?: number;
+  /** And after this long with the room on nobody's screen. */
+  unseenMs?: number;
   /** Where a new room's luck comes from (tests choose). */
   seed?: () => number;
   clock?: Clock;
@@ -35,7 +37,7 @@ const PER_SECOND = 10, BURST = 40;
 /** The public id of a device's secret token. */
 const idOf = (room: string, token: string) => createHash('sha256').update(`${room}\n${token}`).digest('hex').slice(0, 16);
 
-export function serve({ port, store, origins, webDir, maxConnections = 500, maxPerAddress = 40, idleMs = 30 * 60_000, clock = realClock, seed, backup = () => 'off', notify }: Config) {
+export function serve({ port, store, origins, webDir, maxConnections = 500, maxPerAddress = 40, idleMs = 30 * 60_000, unseenMs = 5 * 60_000, clock = realClock, seed, backup = () => 'off', notify }: Config) {
   const notifier = notify && new Notifier(notify.subs, notify.send, clock);
   const rooms = new Rooms(store, clock, seed, notifier);
   const open = new Set<ServerWebSocket<Data>>();
@@ -125,13 +127,21 @@ export function serve({ port, store, origins, webDir, maxConnections = 500, maxP
     },
   });
 
-  // A whole room goes quiet together: someone waiting while others play is
-  // not idle.
+  // While anyone is connected the machine can't sleep, so a room is let go
+  // when nobody has played for a while, or much sooner when nobody has it on a
+  // screen: pages left in background tabs. Each comes back when it is looked
+  // at. A whole room goes together: someone waiting while others play is not idle.
   let cancelSweep = () => {};
   const sweep = () => {
     const lastPlay = new Map<string, number>();
     for (const { data } of open) lastPlay.set(data.room, Math.max(lastPlay.get(data.room) ?? 0, data.playedAt));
-    for (const ws of open) if (clock.now() - lastPlay.get(ws.data.room)! >= idleMs) ws.close(CLOSED_IDLE, 'idle');
+    const now = clock.now();
+    for (const ws of open) {
+      const { room, id, playedAt } = ws.data;
+      // (One with no player yet was opened early, by a start page.)
+      const seen = id ? rooms.lastLooked(room) ?? playedAt : playedAt;
+      if (now - lastPlay.get(room)! >= idleMs || now - seen >= unseenMs) ws.close(CLOSED_IDLE, 'idle');
+    }
     cancelSweep = clock.after(Math.min(idleMs, 60_000), sweep);
   };
   sweep();
