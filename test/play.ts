@@ -140,7 +140,8 @@ try {
   await ana.getByRole('button', { name: `Leave ${room} for good` }).click(); await ana.waitForTimeout(150); await ana.screenshot({ path: `${shots}8-leave.png`, fullPage: true });
   await ana.getByRole('button', { name: 'Leave for good', exact: true }).click();
   await ben.getByText('Ana left for good.').waitFor();
-  check(!(await ana.getByRole('link', { name: room }).count()) && !(await ben.getByText(/Away:.*Ana/).count()), 'leaving for good gives up your place and takes the room off your list');
+  await ana.getByRole('link', { name: room }).waitFor({ state: 'detached' });
+  check(!(await ben.getByText(/Away:.*Ana/).count()), 'leaving for good gives up your place and takes the room off your list');
   await ana.goBack(); await ana.getByRole('button', { name: `Join ${room}` }).waitFor(); await ana.waitForTimeout(600);
   check(!(await ben.locator('.people').textContent())!.includes('Ana'), 'the Back button does not put you back in it');
   await ana.getByRole('button', { name: `Join ${room}` }).click(); await ben.getByText('Ana is thinking').waitFor();
