@@ -1,0 +1,113 @@
+// The HTTP and WebSocket front: who may connect, how much they may send.
+import { createHash } from 'node:crypto';
+import { join, normalize } from 'node:path';
+import type { ServerWebSocket } from 'bun';
+import { CLOSED_IDLE, parseToServer, roomName, type ToPage } from '../core/protocol.ts';
+import { Rooms, type Connection } from './rooms.ts';
+import type { Store } from './store.ts';
+
+export interface Config {
+  port: number;
+  store: Store;
+  /** Pages allowed to connect, e.g. https://example.org. */
+  origins: string[];
+  /** Also serve the built page from here (development, or one machine for all). */
+  webDir?: string;
+  maxConnections?: number;
+  maxPerAddress?: number;
+  /** Close a connection nobody has played on for this long, so the machine can stop. */
+  idleMs?: number;
+  /** Where a new room's luck comes from (tests choose). */
+  seed?: () => number;
+}
+
+interface Data { room: string; address: string; id: string | null; connection: Connection; allowance: number; allowanceAt: number; playedAt: number }
+
+const PER_SECOND = 10, BURST = 40;
+
+/** The public id of a device's secret token. */
+const idOf = (room: string, token: string) => createHash('sha256').update(`${room}\n${token}`).digest('hex').slice(0, 16);
+
+export function serve({ port, store, origins, webDir, maxConnections = 500, maxPerAddress = 40, idleMs = 30 * 60_000, seed }: Config) {
+  const rooms = new Rooms(store, seed);
+  const open = new Set<ServerWebSocket<Data>>();
+  const perAddress = new Map<string, number>();
+
+  const mayConnect = (req: Request, url: URL) => {
+    const origin = req.headers.get('origin');
+    if (!origin) return false;
+    if (origins.includes(origin)) return true;
+    return !!webDir && new URL(origin).host === (req.headers.get('x-forwarded-host') ?? req.headers.get('host') ?? url.host);
+  };
+
+  const server = Bun.serve<Data>({
+    port,
+    async fetch(req, server) {
+      const url = new URL(req.url);
+      if (url.pathname === '/healthz') return Response.json({ ok: true, connections: open.size, rooms: rooms.count });
+      if (url.pathname === '/play') {
+        if (!mayConnect(req, url)) return new Response('This page may not connect here.', { status: 403 });
+        const room = roomName(url.searchParams.get('room') ?? '');
+        if (!room) return new Response('Which room?', { status: 400 });
+        const address = req.headers.get('fly-client-ip') ?? req.headers.get('x-forwarded-for')?.split(',')[0]!.trim() ?? server.requestIP(req)?.address ?? '';
+        if (open.size >= maxConnections || (perAddress.get(address) ?? 0) >= maxPerAddress) return new Response('Too many connections.', { status: 503 });
+        const now = Date.now();
+        const data = { room, address, id: null, connection: null!, allowance: BURST, allowanceAt: now, playedAt: now };
+        return server.upgrade(req, { data }) ? undefined : new Response('This address is for WebSockets.', { status: 426 });
+      }
+      if (webDir) {
+        const path = normalize(decodeURIComponent(url.pathname)).replace(/^(\.\.[/\\])+/, '');
+        const file = Bun.file(join(webDir, path.endsWith('/') ? `${path}index.html` : path));
+        if (await file.exists()) return new Response(file, { headers: { 'cache-control': 'no-cache' } });
+      }
+      return new Response('Not found', { status: 404 });
+    },
+    websocket: {
+      // Bun pings, and closes a connection silent for this many seconds: a
+      // phone that vanished without saying goodbye.
+      idleTimeout: 30,
+      sendPings: true,
+      maxPayloadLength: 2048,
+      open(ws) {
+        ws.data.connection = { send: (m: ToPage) => { ws.send(JSON.stringify(m)); } };
+        open.add(ws);
+        perAddress.set(ws.data.address, (perAddress.get(ws.data.address) ?? 0) + 1);
+      },
+      message(ws, raw) {
+        const d = ws.data, now = Date.now();
+        d.allowance = Math.min(BURST, d.allowance + (now - d.allowanceAt) / 1000 * PER_SECOND);
+        d.allowanceAt = now;
+        if (--d.allowance < 0) return ws.close(1008, 'Too many messages.');
+        const m = parseToServer(String(raw));
+        if (!m) return;
+        if (m.type === 'ping') return d.connection.send({ type: 'pong' });
+        d.playedAt = now;
+        if (m.type === 'hello') {
+          const id = idOf(d.room, m.token);
+          if (d.id && d.id !== id) return ws.close(1008, 'One player per connection.');
+          d.id = id;
+        }
+        rooms.receive(d.room, d.connection, d.id, m);
+      },
+      close(ws) {
+        open.delete(ws);
+        const left = (perAddress.get(ws.data.address) ?? 1) - 1;
+        if (left) perAddress.set(ws.data.address, left); else perAddress.delete(ws.data.address);
+        rooms.closed(ws.data.room, ws.data.connection);
+      },
+    },
+  });
+
+  // A whole room goes quiet together: someone waiting while others play is
+  // not idle.
+  const sweep = setInterval(() => {
+    const lastPlay = new Map<string, number>();
+    for (const { data } of open) lastPlay.set(data.room, Math.max(lastPlay.get(data.room) ?? 0, data.playedAt));
+    for (const ws of open) if (Date.now() - lastPlay.get(ws.data.room)! > idleMs) ws.close(CLOSED_IDLE, 'idle');
+  }, Math.min(idleMs, 60_000));
+
+  return {
+    port: server.port!,
+    stop: async () => { clearInterval(sweep); await server.stop(true); },
+  };
+}

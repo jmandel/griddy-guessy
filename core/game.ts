@@ -1,0 +1,332 @@
+// The whole game, as plain data and pure functions. Nothing here knows about
+// sockets, clocks or storage: the server passes the time in.
+//
+//   step(state, event, now)  → the next state (or why the event was refused)
+//   viewFor(state, id, now)  → what that player's screen may show
+//   nextChange(state, now)   → when to step again with { type: 'tick' }
+//
+// Everyone here holds a secret square, drawn at random from the open ones, so
+// two people may hold the same one without knowing. Whoever gives a clue
+// first takes the square: anyone else holding it draws another, and sits that
+// clue out. Every square gets one clue and one guess. Nobody's hand holds
+// anything up, so people can come and go at any moment.
+
+import { pickWords } from './words.ts';
+
+export type Square = number; // row * size + column
+export type PlayerId = string;
+
+export const SIZES = [4, 5];
+/** Gone this long, a player shows as away (a reload is over sooner). */
+export const AWAY_AFTER = 5_000;
+/** Gone this long, they have left. Back sooner, they still hold their square. */
+export const LEFT_AFTER = 60_000;
+export const MAX_PLAYERS = 20;
+export const MAX_NAME = 20;
+export const MAX_WORD = 30;
+const NEWS_KEPT = 8;
+
+export interface Player {
+  name: string;
+  /** The secret square they hold: none while their clue is out, or when no
+   *  square is open. */
+  square: Square | null;
+  /** When their last connection closed. */
+  goneSince: number | null;
+}
+
+/** A clue waiting for its one guess. It stays even if its player leaves. */
+export interface Clue {
+  id: number;
+  by: PlayerId;
+  name: string;
+  square: Square;
+  word: string;
+  /** Players who held this square too. They know the answer, so they don't guess. */
+  knew: PlayerId[];
+  /** Where each of the others thinks it goes. */
+  picks: Record<PlayerId, Square>;
+}
+
+/** A clue that has been guessed: solved if `guess` is its square. */
+export interface Guess {
+  square: Square;
+  guess: Square;
+  word: string;
+  name: string;
+}
+
+export interface State {
+  round: number;
+  size: number;
+  rows: string[];
+  cols: string[];
+  /** Words already seen in this room. */
+  used: string[];
+  players: Record<PlayerId, Player>;
+  clues: Clue[];
+  guesses: Guess[];
+  news: { n: number; text: string }[];
+  counter: number;
+  random: number;
+}
+
+export type Event =
+  | { type: 'join'; id: PlayerId; name: string }
+  | { type: 'disconnect'; id: PlayerId }
+  | { type: 'leave'; id: PlayerId }
+  /** `square` is the one they were looking at when they wrote it. */
+  | { type: 'clue'; id: PlayerId; square: Square; word: string }
+  | { type: 'pick'; id: PlayerId; clue: number; square: Square | null }
+  | { type: 'guess'; id: PlayerId; clue: number; square: Square }
+  | { type: 'newGrid'; id: PlayerId; round: number; size: number }
+  | { type: 'tick' };
+
+export interface Outcome {
+  state: State;
+  /** Why nothing happened, as a sentence for the player who tried. */
+  refused?: string;
+}
+
+export function newRoom(seed: number, size = 5): State {
+  const s: State = {
+    round: 0, size, rows: [], cols: [], used: [], players: {}, clues: [], guesses: [], news: [], counter: 0, random: seed >>> 0,
+  };
+  layOut(s, size);
+  return s;
+}
+
+export function step(state: State, event: Event, now: number): Outcome {
+  const s = structuredClone(state);
+  removeTheGone(s, now);
+  const refused = handle(s, event, now);
+  if (refused) return { state, refused };
+  fillInWhatEveryoneKnew(s);
+  for (const id of Object.keys(s.players)) draw(s, id);
+  return { state: s };
+}
+
+function handle(s: State, e: Event, now: number): string | undefined {
+  if (e.type === 'tick') return;
+  if (e.type === 'join') return join(s, e.id, e.name);
+  const me = s.players[e.id];
+  if (!me) return 'You are not in this room.';
+  switch (e.type) {
+    case 'disconnect':
+      me.goneSince ??= now;
+      return;
+
+    case 'leave':
+      remove(s, e.id);
+      tell(s, `${me.name} left.`);
+      return;
+
+    case 'clue': {
+      const word = tidy(e.word, MAX_WORD);
+      if (!word) return 'Type a clue first.';
+      const mine = s.clues.find((c) => c.by === e.id);
+      if (e.square !== (mine?.square ?? me.square)) return 'That square is no longer yours.';
+      // A changed clue is a new one: what people picked was for the old word.
+      if (mine) { Object.assign(mine, { id: ++s.counter, word, picks: {} }); return; }
+      me.square = null;
+      const same = Object.entries(s.players).filter(([, p]) => p.square === e.square);
+      for (const [, p] of same) p.square = null;
+      s.clues.push({ id: ++s.counter, by: e.id, name: me.name, square: e.square, word, knew: same.map(([id]) => id), picks: {} });
+      tell(s, `${me.name} gave the clue “${word}”.${same.length ? ` ${list(same.map(([, p]) => p.name))} had the same square.` : ''}`);
+      return;
+    }
+
+    case 'pick': {
+      const clue = s.clues.find((c) => c.id === e.clue);
+      const why = whyNotGuess(s, e.id, clue, e.square);
+      if (why) return why;
+      if (e.square === null) delete clue!.picks[e.id];
+      else clue!.picks[e.id] = e.square;
+      return;
+    }
+
+    case 'guess': {
+      const clue = s.clues.find((c) => c.id === e.clue);
+      const why = whyNotGuess(s, e.id, clue, e.square);
+      if (why) return why;
+      settle(s, clue!, e.square);
+      tell(s, `${me.name} guessed ${label(s, e.square)} for “${clue!.word}”. ${e.square === clue!.square ? 'Right!' : 'That was wrong.'}`);
+      return;
+    }
+
+    case 'newGrid':
+      if (e.round !== s.round) return 'Someone already dealt a new grid.';
+      if (!SIZES.includes(e.size)) return 'That grid size is not available.';
+      layOut(s, e.size);
+      for (const p of Object.values(s.players)) p.square = null;
+      tell(s, `${me.name} dealt a new grid.`);
+  }
+}
+
+function join(s: State, id: PlayerId, rawName: string): string | undefined {
+  const name = tidy(rawName, MAX_NAME);
+  if (!name) return 'Type your name first.';
+  const known = s.players[id];
+  if (!known && Object.keys(s.players).length >= MAX_PLAYERS) return `This room is full (${MAX_PLAYERS} players).`;
+  const taken = new Set(Object.entries(s.players).filter(([other]) => other !== id).map(([, p]) => p.name.toLowerCase()));
+  let unique = name;
+  for (let n = 2; taken.has(unique.toLowerCase()); n++) unique = `${name} ${n}`;
+  if (known) {
+    Object.assign(known, { name: unique, goneSince: null });
+    for (const c of s.clues) if (c.by === id) c.name = unique;
+  } else {
+    s.players[id] = { name: unique, square: null, goneSince: null };
+    tell(s, `${unique} joined.`);
+  }
+}
+
+function whyNotGuess(s: State, id: PlayerId, clue: Clue | undefined, square: Square | null): string | undefined {
+  if (!clue) return 'That clue has changed or was already guessed.';
+  if (clue.by === id) return 'The others guess your clue.';
+  if (clue.knew.includes(id)) return 'You had this square too, so the others guess it.';
+  if (square !== null && !isEmpty(s, square)) return 'That square is already filled.';
+}
+
+// ---- squares -------------------------------------------------------------------
+
+/** New words and an empty grid. */
+function layOut(s: State, size: number) {
+  const words = pickWords(2 * size, s.used, (n) => below(s, n));
+  s.used = words.used;
+  s.size = size;
+  s.rows = words.words.slice(0, size);
+  s.cols = words.words.slice(size);
+  s.clues = [];
+  s.guesses = [];
+  s.round++;
+}
+
+const allSquares = (s: { size: number }): Square[] => [...Array(s.size ** 2).keys()];
+
+/** Squares that haven't had a clue yet. */
+export const openSquares = (s: State) => allSquares(s).filter((sq) => !s.clues.some((c) => c.square === sq) && !s.guesses.some((g) => g.square === sq));
+
+/** Anyone with no square and no clue out gets an open square. It may be one
+ *  that others hold, but not one that everyone else holds if that can be
+ *  helped, because then nobody could guess it. */
+function draw(s: State, id: PlayerId) {
+  const me = s.players[id]!;
+  if (me.square !== null || s.clues.some((c) => c.by === id)) return;
+  const others = Object.entries(s.players).filter(([other]) => other !== id).map(([, p]) => p.square);
+  const open = openSquares(s);
+  const better = open.filter((sq) => !others.length || others.some((held) => held !== sq));
+  const from = better.length ? better : open;
+  if (from.length) me.square = from[below(s, from.length)]!;
+}
+
+function settle(s: State, clue: Clue, guess: Square) {
+  s.clues = s.clues.filter((c) => c !== clue);
+  s.guesses.push({ square: clue.square, guess, word: clue.word, name: clue.name });
+  if (guess !== clue.square) return;
+  for (const c of s.clues) for (const [id, sq] of Object.entries(c.picks)) if (sq === guess) delete c.picks[id];
+}
+
+/** When all the others held a clue's square, there is nobody to guess it. */
+function fillInWhatEveryoneKnew(s: State) {
+  for (const clue of s.clues) {
+    const others = Object.keys(s.players).filter((id) => id !== clue.by);
+    if (!others.length || !others.every((id) => clue.knew.includes(id))) continue;
+    settle(s, clue, clue.square);
+    tell(s, `Everyone had ${label(s, clue.square)}, so “${clue.word}” is filled in.`);
+  }
+}
+
+function removeTheGone(s: State, now: number) {
+  for (const [id, p] of Object.entries(s.players)) {
+    if (p.goneSince === null || now - p.goneSince < LEFT_AFTER) continue;
+    remove(s, id);
+    tell(s, `${p.name} left.`);
+  }
+}
+
+function remove(s: State, id: PlayerId) {
+  delete s.players[id];
+  for (const c of s.clues) delete c.picks[id];
+}
+
+const isAway = (p: Player, now: number) => p.goneSince !== null && now - p.goneSince >= AWAY_AFTER;
+/** Nothing on it yet, as far as anyone guessing can see. */
+const isEmpty = (s: State, sq: Square) => allSquares(s).includes(sq) && !s.guesses.some((g) => g.guess === g.square && g.square === sq);
+
+export const isOver = (s: State) => !s.clues.length && !openSquares(s).length;
+
+/** A square's name: its column letter and row number, as on a map. */
+export const label = (s: { size: number }, sq: Square) => `${'ABCDE'[sq % s.size]}${Math.floor(sq / s.size) + 1}`;
+
+// ---- time ------------------------------------------------------------------------
+
+/** The next moment something changes by itself, or null if nothing will. */
+export function nextChange(s: State, now: number): number | null {
+  const times = Object.values(s.players)
+    .flatMap((p) => (p.goneSince === null ? [] : [p.goneSince + AWAY_AFTER, p.goneSince + LEFT_AFTER]))
+    .filter((t) => t > now);
+  return times.length ? Math.min(...times) : null;
+}
+
+// ---- what a player sees -----------------------------------------------------------
+
+export interface View {
+  round: number;
+  size: number;
+  rows: string[];
+  cols: string[];
+  /** Squares that haven't had a clue yet. */
+  open: number;
+  over: boolean;
+  me: { id: PlayerId; name: string; square: Square | null };
+  players: { id: PlayerId; name: string; you: boolean; doing: 'thinking' | 'clue' | 'waiting' | 'away' }[];
+  /** `square` only if you gave the clue, or held the same square (`youKnew`). */
+  clues: { id: number; name: string; word: string; mine: boolean; youKnew: boolean; knew: string[]; square: Square | null; picks: { name: string; you: boolean; square: Square }[] }[];
+  solved: { square: Square; word: string; name: string }[];
+  /** `square`, where it really went, only once the game is over. */
+  missed: { square: Square | null; guess: Square; word: string; name: string }[];
+  news: { n: number; text: string }[];
+}
+
+export function viewFor(s: State, id: PlayerId, now: number): View | null {
+  const me = s.players[id];
+  if (!me) return null;
+  const over = isOver(s);
+  return {
+    round: s.round, size: s.size, rows: s.rows, cols: s.cols, open: openSquares(s).length, over,
+    me: { id, name: me.name, square: me.square },
+    players: Object.entries(s.players).map(([pid, p]) => ({
+      id: pid, name: p.name, you: pid === id,
+      doing: isAway(p, now) ? 'away' : s.clues.some((c) => c.by === pid) ? 'clue' : p.square !== null ? 'thinking' : 'waiting',
+    })),
+    clues: s.clues.map((c) => ({
+      id: c.id, name: c.name, word: c.word, mine: c.by === id, youKnew: c.knew.includes(id),
+      knew: c.knew.flatMap((pid) => (pid !== id && s.players[pid]?.name) || []),
+      square: c.by === id || c.knew.includes(id) ? c.square : null,
+      picks: Object.entries(c.picks).map(([pid, square]) => ({ name: s.players[pid]!.name, you: pid === id, square })),
+    })),
+    solved: s.guesses.filter((g) => g.guess === g.square).map(({ square, word, name }) => ({ square, word, name })),
+    missed: s.guesses.filter((g) => g.guess !== g.square).map(({ square, guess, word, name }) => ({ square: over ? square : null, guess, word, name })),
+    news: s.news,
+  };
+}
+
+// ---- small things -------------------------------------------------------------------
+
+function tell(s: State, text: string) {
+  s.news = [...s.news, { n: ++s.counter, text }].slice(-NEWS_KEPT);
+}
+
+/** "Ana", "Ana and Ben", "Ana, Ben and Cy" */
+const list = (xs: string[]) => (xs.length < 2 ? xs.join('') : `${xs.slice(0, -1).join(', ')} and ${xs.at(-1)}`);
+
+const tidy = (text: string, max: number) => [...text.replace(/\s+/g, ' ').trim()].slice(0, max).join('').trim();
+
+/** A random whole number below `n` (mulberry32; its state is part of the game). */
+function below(s: State, n: number): number {
+  s.random = (s.random + 0x6d2b79f5) >>> 0;
+  let t = s.random;
+  t = Math.imul(t ^ (t >>> 15), t | 1);
+  t ^= t + Math.imul(t ^ (t >>> 7), t | 61);
+  return Math.floor((((t ^ (t >>> 14)) >>> 0) / 2 ** 32) * n);
+}

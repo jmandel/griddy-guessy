@@ -1,0 +1,21 @@
+{
+  "name": "griddy-guessy",
+  "private": true,
+  "type": "module",
+  "scripts": {
+    "dev": "bun run build && WEB_DIR=dist DATA_DIR=.data bun server/main.ts",
+    "build": "bun scripts/build.ts",
+    "test": "bun test core server",
+    "check": "tsc --noEmit",
+    "play": "bun test/play.ts"
+  },
+  "dependencies": {
+    "preact": "^11.3.0"
+  },
+  "devDependencies": {
+    "@fontsource-variable/archivo": "^6.0.3",
+    "@types/bun": "^1.5.0",
+    "playwright-core": "^1.66.1",
+    "typescript": "^7.1.2"
+  }
+}

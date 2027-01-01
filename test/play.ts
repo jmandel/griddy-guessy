@@ -1,0 +1,117 @@
+// A whole game in real browsers, through the page only: Ana on a phone, Ben on
+// a laptop, Cy on a small phone with large text. Screenshots go to test/shots.
+import { mkdirSync, mkdtempSync, rmSync } from 'node:fs';
+import { tmpdir } from 'node:os';
+import { join } from 'node:path';
+import { chromium, type Page } from 'playwright-core';
+import { newRoom, step } from '../core/game.ts';
+import { serve } from '../server/server.ts';
+import { fileStore } from '../server/store.ts';
+
+const shots = new URL('./shots/', import.meta.url).pathname;
+rmSync(shots, { recursive: true, force: true }); mkdirSync(shots, { recursive: true });
+/** A seed for which Ana and Ben get the same square. They join first and last:
+ *  the second person in a room never gets the first one's square. */
+function seed() {
+  for (let n = 1; ; n++) {
+    let s = newRoom(n);
+    for (const id of ['a', 'b', 'c']) s = step(s, { type: 'join', id, name: id }, 0).state;
+    if (s.players.a!.square === s.players.c!.square) return n;
+  }
+}
+const dir = mkdtempSync(join(tmpdir(), 'griddy-'));
+const server = process.env.URL ? null : serve({ port: 0, store: fileStore(dir), origins: [], webDir: 'dist', seed });
+const site = process.env.URL ?? `http://localhost:${server!.port}/`;
+const room = `test-${Date.now().toString(36)}`;
+const browser = await chromium.launch({ executablePath: process.env.CHROMIUM ?? '/usr/bin/chromium' });
+const errors: string[] = [];
+let checks = 0;
+const check = (ok: unknown, what: string) => { checks++; if (!ok) throw new Error(`FAILED: ${what}`); console.log(`ok  ${what}`); };
+
+async function open(name: string, viewport: { width: number; height: number }, more: { rem?: number; dark?: boolean } = {}) {
+  const context = await browser.newContext({ viewport, colorScheme: more.dark ? 'dark' : 'light', hasTouch: viewport.width < 800 });
+  const page = await context.newPage();
+  page.on('pageerror', (e) => errors.push(`${name}: ${e.message}`));
+  if (more.rem) await page.addInitScript((px) => { document.addEventListener('DOMContentLoaded', () => { document.documentElement.style.fontSize = `${px}px`; }); }, more.rem);
+  await page.goto(`${site}#${room}`);
+  return page;
+}
+const shot = (p: Page, name: string) => p.screenshot({ path: `${shots}${name}.png` });
+const join_ = async (p: Page, name: string) => { await p.getByLabel('Your name').fill(name); await p.getByRole('button', { name: `Join ${room}` }).click(); await p.waitForSelector('.game'); };
+/** The square a player holds, or has a clue out for. */
+const mySquare = (p: Page) => p.locator('.square[aria-label$="your square"]').getAttribute('data-square', { timeout: 3000 });
+const giveClue = async (p: Page, word: string) => { await p.getByLabel('Your clue').fill(word); await p.getByRole('button', { name: 'Give clue' }).click(); await p.getByText('Your clue is').waitFor(); };
+const choose = (p: Page, word: string) => p.locator('.clues button').filter({ hasText: word }).click();
+async function guess(p: Page, word: string, square: string) {
+  await choose(p, word);
+  await p.locator(`[data-square=${square}]`).click();
+  await p.getByRole('button', { name: `Guess ${square}` }).click();
+  await p.locator('.guessingClue').waitFor({ state: 'detached' });
+}
+/** `giver` gives a clue and `guesser` guesses it, unless it was filled in because both held the square. */
+async function turn(giver: Page, guesser: Page, word: string, wrong: boolean) {
+  const square = (await mySquare(giver))!;
+  await giver.getByLabel('Your clue').fill(word); await giver.getByRole('button', { name: 'Give clue' }).click();
+  await guesser.locator('.clues button, .square .filled').filter({ hasText: new RegExp(`^${word}(From|$)`) }).first().waitFor({ timeout: 70_000 });
+  if (await guesser.locator('.clues button').filter({ hasText: word }).count()) {
+    const held = await mySquare(guesser);
+    await guess(guesser, word, wrong ? (await guesser.locator(`.square:enabled:not([data-square=${square}], [data-square=${held}])`).first().getAttribute('data-square'))! : square);
+  }
+  // Until the giver's own page has caught up, too.
+  await giver.waitForFunction((was) => document.querySelector('.over, p.mine') || ![was, undefined].includes(document.querySelector<HTMLElement>('.square.yours')?.dataset.square), square);
+}
+const noSideways = async (p: Page, what: string) => check(await p.evaluate(() => document.documentElement.scrollWidth <= innerWidth), `${what} does not scroll sideways`);
+
+try {
+  const home = await (await browser.newContext({ viewport: { width: 390, height: 844 } })).newPage();
+  await home.goto(site); await home.waitForSelector('.welcome'); await home.waitForTimeout(300); await shot(home, '0-home');
+  const ana = await open('Ana', { width: 390, height: 844 });
+  await shot(ana, '1-door'); await join_(ana, 'Ana'); await ana.waitForTimeout(300); await shot(ana, '2-alone');
+  const cy = await open('Cy', { width: 360, height: 640 }, { rem: 21, dark: true }); await join_(cy, 'Cy');
+  const ben = await open('Ben', { width: 1280, height: 800 }); await join_(ben, 'Ben');
+  await ana.getByText('Ben is thinking').waitFor();
+  const first = (await mySquare(ana))!;
+  if (!process.env.URL) check((await mySquare(ben)) === first, 'Ana and Ben happen to hold the same square');
+  await giveClue(ana, 'sandwich'); await giveClue(cy, 'thunderstorm');
+  if (!process.env.URL) {
+    await ben.getByText(`You had ${first} too`).waitFor();
+    check((await mySquare(ben)) !== first, 'Ana gives a clue first, so Ben is told and gets another square');
+    check(!(await ben.locator('.clues button').filter({ hasText: 'sandwich' }).count()), 'Ben is not asked to guess a clue he knows');
+  }
+  await choose(cy, 'sandwich');
+  const elsewhere = first === 'A1' ? 'B2' : 'A1';
+  await cy.locator(`[data-square=${elsewhere}]`).click(); await ana.getByText('Your clue is').waitFor();
+  await choose(ben, 'thunderstorm'); await ben.locator(`[data-square=${first}]`).click();
+  for (const [p, n] of [[ana, 'phone'], [ben, 'laptop'], [cy, 'small-dark-large-text']] as const) { await p.waitForTimeout(250); await shot(p, `3-guessing-${n}`); await noSideways(p, n); }
+  await cy.screenshot({ path: `${shots}3-small-full.png`, fullPage: true });
+  await ben.getByRole('button', { name: 'Not now' }).click();
+  await cy.locator(`[data-square=${first}]`).click(); await cy.getByRole('button', { name: `Guess ${first}` }).click();
+  await ana.locator(`[data-square=${first}]`).getByText('sandwich').waitFor();
+  check((await mySquare(ana)) !== first, 'a right guess fills the square, and Ana gets another');
+  await guess(ben, 'thunderstorm', (await mySquare(cy))!);
+
+  // A reload, and nobody notices.
+  const [square, before] = [(await mySquare(ana))!, await ben.locator('.people').textContent()];
+  await ana.reload(); await ana.waitForSelector('.game');
+  check((await mySquare(ana)) === square && (await ben.locator('.people').textContent()) === before, 'a reload keeps the square, and the others see no change');
+
+  // Cy vanishes, and the other two play on to the end, with one wrong guess.
+  await cy.context().close();
+  for (let i = 0; !(await ana.locator('.over').count()); i++) await turn(ana, ben, `clue${i}`, i === 1);
+  const score = await ben.locator('.over h2').textContent();
+  check(score === 'You got 24 of 25 right', `the game reaches its end without Cy: ${score}`);
+  check((await ana.locator('.missed').textContent()) === 'clue1', 'the end shows where the missed clue belonged');
+  await ana.waitForTimeout(400); await shot(ana, '5-over-phone'); await shot(ben, '5-over-laptop');
+  await ben.getByRole('button', { name: 'New 4 by 4 grid' }).click();
+  await ana.locator('.square').nth(15).waitFor();
+  check((await ana.locator('.game .square').count()) === 16, 'a new grid of another size reaches everyone');
+  await ana.getByRole('button', { name: 'Menu' }).click(); await ana.waitForTimeout(200); await shot(ana, '6-menu');
+  await ana.getByRole('link', { name: 'Leave the room' }).click(); await ana.waitForSelector('.welcome');
+  await ben.getByText('Ana left.').waitFor();
+  check(true, 'leaving is seen at once');
+  check(!errors.length, `no page errors ${errors.join(' | ')}`);
+  console.log(`\nAll ${checks} checks passed.`);
+} catch (e) {
+  for (const [i, c] of browser.contexts().entries()) for (const p of c.pages()) await p.screenshot({ path: `${shots}fail-${i}.png` }).catch(() => {});
+  console.error(e); process.exitCode = 1;
+} finally { await browser.close(); await server?.stop(); rmSync(dir, { recursive: true, force: true }); }
