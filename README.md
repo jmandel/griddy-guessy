@@ -13,6 +13,7 @@ A room is a link. Anyone who opens it is playing. You can belong to many rooms: 
 - There are no turns: anyone can give the next clue. The game is over when every square has had its guess.
 - The word cards are two-sided, with two words on each side. They stay in their places for four grids: as laid, turned upside down, flipped over, and turned again. Then new cards are dealt. The box of 50 gives twenty 5 by 5 grids with no word repeated.
 - A player who disconnects or goes to another room shows as away after 5 seconds, and keeps their square, clue and votes until they leave for good (or stay away for 30 days). Nobody's absence holds up the others.
+- Your name is who you are in a room. Coming in from another phone with a name that is there already, you are asked if it is you. If it is, both devices are the same player. If not, you choose another name. Nothing stops someone from saying they are you: a room is for people who trust each other with its link.
 - The game can't get stuck. While two people are here, one of them always has a move, and every clue or guess brings the end nearer. `core/game.test.ts` checks both over random games.
 
 Every grid is recorded. *Past grids* in the menu lists the finished ones, and any of them can be gone through clue by clue, guessing for yourself before seeing what the group did. Anyone with the room's link can see its past grids; the one being played is not listed, because its record has everyone's secrets.

@@ -3,7 +3,7 @@
 import { Database } from 'bun:sqlite';
 import { mkdirSync, readFileSync, readdirSync, renameSync } from 'node:fs';
 import { join } from 'node:path';
-import { isOver, type State } from '../core/game.ts';
+import { isOver, type PlayerId, type State } from '../core/game.ts';
 import { changes, factsSoFar, resultOf, type At, type Fact, type GridRecord, type PastGrid } from '../core/record.ts';
 import type { Subscription, Subscriptions } from './notify.ts';
 
@@ -32,6 +32,11 @@ export interface Store {
    *  its record has everyone's secrets. */
   past(room: string): PastGrid[];
   record(room: string, grid: number): GridRecord | null;
+  /** Which player a device is in a room. It is one of its own unless they said
+   *  that they are someone already there. */
+  who(room: string, device: string): PlayerId;
+  /** This device is that player, and so is any other that was `from`. */
+  isNow(room: string, device: string, player: PlayerId, from: PlayerId): void;
 }
 
 const SCHEMA = `
@@ -43,6 +48,7 @@ const SCHEMA = `
   CREATE INDEX IF NOT EXISTS grids_of_room ON grids (room, id);
   CREATE TABLE IF NOT EXISTS facts (grid INTEGER NOT NULL REFERENCES grids (id), n INTEGER NOT NULL, at INTEGER NOT NULL, fact TEXT NOT NULL, PRIMARY KEY (grid, n)) WITHOUT ROWID;
   CREATE TABLE IF NOT EXISTS subscriptions (room TEXT NOT NULL, endpoint TEXT NOT NULL, player TEXT NOT NULL, keys TEXT NOT NULL, made INTEGER NOT NULL, PRIMARY KEY (room, endpoint)) WITHOUT ROWID;
+  CREATE TABLE IF NOT EXISTS devices (room TEXT NOT NULL, device TEXT NOT NULL, player TEXT NOT NULL, PRIMARY KEY (room, device)) WITHOUT ROWID;
   CREATE TABLE IF NOT EXISTS settings (name TEXT PRIMARY KEY, value TEXT NOT NULL);
 `;
 
@@ -62,6 +68,7 @@ export function sqliteStore(dir: string): Store & Subscriptions & { close(): voi
     end: db.query('UPDATE grids SET ended = ?, result = ? WHERE id = ?'),
     add: db.query('INSERT INTO facts SELECT ?1, COALESCE(MAX(n), 0) + 1, ?2, ?3 FROM facts WHERE grid = ?1'),
     facts: db.query<{ at: number; fact: string }, [number]>('SELECT at, fact FROM facts WHERE grid = ? ORDER BY n'),
+    who: db.query<{ player: string }, [string, string]>('SELECT player FROM devices WHERE room = ? AND device = ?'),
     past: db.query<any, [string]>('SELECT * FROM grids WHERE room = ? AND ended IS NOT NULL ORDER BY id DESC'),
     one: db.query<any, [string, number]>('SELECT * FROM grids WHERE room = ? AND id = ? AND ended IS NOT NULL'),
   };
@@ -100,10 +107,15 @@ export function sqliteStore(dir: string): Store & Subscriptions & { close(): voi
     save(room: string, before: State | null, after: State, at: number) { save.immediate(room, before, after, at); },
     past: (room: string) => q.past.all(room).map(read).filter((g) => g.guessed > 0),
     record(room: string, grid: number) { const g = q.one.get(room, grid); return g ? { ...read(g), facts: factsOf(grid) } : null; },
+    who: (room: string, device: string) => q.who.get(room, device)?.player ?? device,
+    isNow: db.transaction((room: string, device: string, player: string, from: string) => {
+      for (const t of ['devices', 'subscriptions']) db.query(`UPDATE ${t} SET player = ? WHERE room = ? AND player = ?`).run(player, room, from);
+      db.query('INSERT OR REPLACE INTO devices VALUES (?, ?, ?)').run(room, device, player);
+    }),
     /** Rooms nobody has played in for long start afresh. Their records stay. */
     forgetRooms(olderThan: number) {
       db.query('DELETE FROM rooms WHERE saved < ?').run(olderThan);
-      db.exec('DELETE FROM subscriptions WHERE room NOT IN (SELECT name FROM rooms)');
+      for (const t of ['subscriptions', 'devices']) db.exec(`DELETE FROM ${t} WHERE room NOT IN (SELECT name FROM rooms)`);
     },
     subscribe(room: string, player: string, { endpoint, keys }: Subscription) {
       db.query('INSERT OR REPLACE INTO subscriptions VALUES (?, ?, ?, ?, ?)').run(room, endpoint, player, JSON.stringify(keys), Date.now());
@@ -139,4 +151,4 @@ function importFiles(dir: string, keep: (room: string, format: number, state: st
 }
 
 /** Keeps nothing, for tests that don't look. */
-export const noStore: Store = { load: () => null, save() {}, past: () => [], record: () => null };
+export const noStore: Store = { load: () => null, save() {}, past: () => [], record: () => null, who: (_, device) => device, isNow() {} };

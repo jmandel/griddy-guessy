@@ -35,3 +35,24 @@ export function InEveryRoom({ name, rename }: { name: string | null; rename(name
     </details>
   </>;
 }
+
+/** Someone in the room has the name given here: the same person on another
+ *  device, or someone else. `suggest`: what they already go by, if anything. */
+export function IsItYou({ room, name, suggest, yes, no }: { room: string; name: string; suggest: string; yes(): void; no(name: string): void }) {
+  const [other, setOther] = useState(false), [draft, setDraft] = useState(suggest), said = draft.trim();
+  if (other) {
+    return (
+      <form class="isItYou" onSubmit={(e) => { e.preventDefault(); if (said) no(said); }}>
+        <label>Another name for you, so people can tell you apart<input value={draft} onInput={(e) => setDraft(e.currentTarget.value)} maxLength={MAX_NAME} autocomplete="nickname" required autofocus /></label>
+        <button class="primary" disabled={!said}>Use this name</button>
+      </form>
+    );
+  }
+  return (
+    <div class="isItYou">
+      <h2>{name} is already in {room}. Is that you?</h2>
+      <p>If so, you carry on here with the same square and the same votes.</p>
+      <div class="line"><button type="button" class="primary" onClick={yes}>Yes, that’s me</button><button type="button" onClick={() => setOther(true)}>No, someone else</button></div>
+    </div>
+  );
+}

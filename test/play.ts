@@ -216,6 +216,18 @@ try {
   await friend.goto(`${site}#${room}`); await friend.reload(); await friend.getByRole('button', { name: `Join ${room}` }).waitFor();
   check(true, 'but the same address opened in someone else’s browser does not make them that player');
 
+  // The same name again, on another device: the same person, if they say so.
+  const second = await iPhone(false, `${site}#${room}`); await second.getByLabel('Your name').fill('evie'); await second.getByRole('button', { name: `Join ${room}` }).click();
+  await second.getByText(`Evie is already in ${room}. Is that you?`).waitFor(); await shot(second, '12-is-it-you');
+  await second.getByRole('button', { name: 'Yes, that’s me' }).click(); await second.waitForSelector('.game');
+  check(await ben.locator('.people').getByText('Evie', { exact: true }).count() === 1 && (await mySquare(second)) === eves && !(await second.getByText('Is that you?').count()), 'the same name on another device is the same player, after asking');
+  const stranger = await iPhone(false, `${site}#${room}`); await join_(stranger, 'Gus');
+  await stranger.getByRole('button', { name: 'Menu' }).click(); await stranger.getByLabel('Your name').fill('evie'); await stranger.getByRole('button', { name: 'Save' }).click();
+  await stranger.getByText('Is that you?').waitFor(); await shot(stranger, '12-is-it-you-in-the-game'); await stranger.getByRole('button', { name: 'No, someone else' }).click(); await stranger.getByLabel('Another name').fill('Gustav'); await stranger.getByRole('button', { name: 'Use this name' }).click();
+  await ben.locator('.people').getByText('Gustav').waitFor(); await stranger.locator('dialog').waitFor({ state: 'detached' });
+  check((await mySquare(stranger)) !== null, 'and someone else takes another name');
+  await stranger.context().close();
+
   // A tab in the background is let go, and is back without a word when it is looked at.
   if (server) {
     const tab = await iPhone(false, `${site}#alone`); await tab.getByLabel('Your name').fill('Fay'); await tab.getByRole('button', { name: 'Join alone' }).click(); await tab.waitForSelector('.game');

@@ -1,6 +1,6 @@
 // Rooms in play: who is connected, when to tick, and sending everyone their
 // own view after each change. All rules are in core/game.ts.
-import { newRoom, nextChange, step, viewFor, type Event, type PlayerId, type State } from '../core/game.ts';
+import { namesake, newRoom, nextChange, step, viewFor, type Event, type PlayerId, type State } from '../core/game.ts';
 import { CLOSED_LEFT, type ToPage, type ToServer } from '../core/protocol.ts';
 import { realClock, type Clock } from './clock.ts';
 import type { Notifier } from './notify.ts';
@@ -76,11 +76,14 @@ export class Rooms {
   private moved = (room: Room, before: State) => this.notifier?.moved(room.name, before, room.state, (id) =>
     room.isLooking(id) ? 'now' : this.looked.get(`${room.name}\n${id}`) ?? room.state.players[id]?.goneSince ?? 0);
 
-  receive(roomName: string, c: Connection, id: PlayerId | null, m: Exclude<ToServer, { type: 'ping' | 'looking' | 'notify' }>) {
-    if (m.type === 'hello') return this.join(roomName, c, id!, m.name, m.size);
-    if (m.type === 'leave') return this.leave(roomName, c, id!);
-    const room = this.rooms.get(roomName);
-    if (!room || !id || room.connections.get(c) !== id) return;
+  /** Who a connection is for, once it has joined. */
+  who(roomName: string, c: Connection): PlayerId | null { return this.rooms.get(roomName)?.connections.get(c) ?? null; }
+
+  receive(roomName: string, c: Connection, device: string, m: Exclude<ToServer, { type: 'ping' | 'looking' | 'notify' }>) {
+    if (m.type === 'hello') return this.join(roomName, c, device, m);
+    if (m.type === 'leave') return this.leave(roomName, c, this.store.who(roomName, device));
+    const room = this.rooms.get(roomName), id = this.who(roomName, c);
+    if (!room || !id) return;
     const why = room.apply({ ...m, id });
     if (why) c.send({ type: 'refused', why });
   }
@@ -100,8 +103,17 @@ export class Rooms {
     this.letGo(room);
   }
 
-  private join(name: string, c: Connection, id: PlayerId, playerName: string, size?: number) {
-    const room = this.open(name, size);
+  private join(name: string, c: Connection, device: string, m: Extract<ToServer, { type: 'hello' }>) {
+    const room = this.open(name, m.size);
+    let id = this.store.who(name, device), playerName = m.name;
+    const other = namesake(room.state, id, playerName);
+    if (other && m.itsMe) id = this.become(room, device, id, other);
+    else if (other) {
+      // (Pages from before version 4 can't ask. Whoever is in the room stays as they are.)
+      const me = room.state.players[id];
+      if (m.version >= 4 || !me) { c.send(m.version >= 4 ? { type: 'taken', name: room.state.players[other]!.name } : { type: 'reload' }); return this.letGo(room); }
+      playerName = me.name;
+    }
     room.connections.set(c, id);
     this.look(name, c, true); // until the page says otherwise
     const why = room.apply({ type: 'join', id, name: playerName });
@@ -110,6 +122,14 @@ export class Rooms {
       c.send({ type: 'refused', why });
       this.letGo(room);
     }
+  }
+
+  /** This device's player turns out to be someone who is in the room already. */
+  private become(room: Room, device: string, id: PlayerId, other: PlayerId): PlayerId {
+    for (const [c, pid] of room.connections) if (pid === id) room.connections.set(c, other);
+    if (room.state.players[id]) room.apply({ type: 'merge', id, into: other });
+    this.store.isNow(room.name, device, other, id);
+    return other;
   }
 
   closed(roomName: string, c: Connection) {

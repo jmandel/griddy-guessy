@@ -4,7 +4,7 @@
 import { SIZES, type Square, type View } from './game.ts';
 
 /** Raise this when the messages or the view change. */
-export const VERSION = 3;
+export const VERSION = 4;
 /** The oldest pages that still work with this server. One from before then can
  *  only be told to fetch itself again, which leaves its player waiting until
  *  the new page is published, a minute or so after the server. So raise this
@@ -14,8 +14,9 @@ export const OLDEST = 2;
 
 export type ToServer =
   /** `token` is this device's secret: it is how the same player comes back.
-   *  `size` is the first grid's, if this creates the room. */
-  | { type: 'hello'; version: number; token: string; name: string; size?: number }
+   *  `size` is the first grid's, if this creates the room. `itsMe`: whoever
+   *  has that name in the room already is this same person. */
+  | { type: 'hello'; version: number; token: string; name: string; size?: number; itsMe?: boolean }
   /** Give up this player's place in the room. Needs no hello first. */
   | { type: 'leave'; token: string }
   | { type: 'clue'; square: Square; word: string }
@@ -34,6 +35,8 @@ export type ToServer =
 export interface Subscribed { endpoint: string; keys: { p256dh: string; auth: string } }
 
 export type ToPage = { type: 'view'; view: View } | { type: 'refused'; why: string } | { type: 'pong' }
+  /** Someone in the room has that name already. Is it them? (See `itsMe`.) */
+  | { type: 'taken'; name: string }
   /** This page is out of date. */
   | { type: 'reload' }
   /** This player's place is given up. Said before closing, which can take seconds. */
@@ -59,7 +62,7 @@ export function parseToServer(text: string): ToServer | null {
   let m: any;
   try { m = JSON.parse(text); } catch { return null; }
   switch (m?.type) {
-    case 'hello': return str(m.token, 64) && m.token.length >= 16 && str(m.name, 200) ? { type: 'hello', version: int(m.version) ? m.version : 0, token: m.token, name: m.name, ...(SIZES.includes(m.size) ? { size: m.size } : {}) } : null;
+    case 'hello': return str(m.token, 64) && m.token.length >= 16 && str(m.name, 200) ? { type: 'hello', version: int(m.version) ? m.version : 0, token: m.token, name: m.name, ...(SIZES.includes(m.size) ? { size: m.size } : {}), ...(m.itsMe === true ? { itsMe: true } : {}) } : null;
     case 'leave': return str(m.token, 64) && m.token.length >= 16 ? { type: 'leave', token: m.token } : null;
     case 'ping': return { type: 'ping' };
     case 'clue': return int(m.square) && str(m.word, 200) ? { type: 'clue', square: m.square, word: m.word } : null;

@@ -29,6 +29,7 @@ class Page {
   refused: string[] = [];
   done = 0;
   left = false;
+  taken: string | null = null;
   closed: number | null = null;
   ws: WebSocket;
   constructor(port: number, readonly name: string, room = 'den', token = `token-of-${name}-0123456789`, origin = ORIGIN, size?: number) {
@@ -38,6 +39,7 @@ class Page {
       const m: Sent = JSON.parse(data);
       this.done = m.done;
       if (m.type === 'left') this.left = true;
+      if (m.type === 'taken') this.taken = m.name;
       if (m.type === 'view') this.view = m.view;
       if (m.type === 'refused') this.refused.push(m.why);
     };
@@ -399,6 +401,54 @@ test('a room on nobody’s screen is let go after five minutes, and one that som
   await until(() => ana.closed === CLOSED_IDLE && ben.closed === CLOSED_IDLE && earlyClosed === CLOSED_IDLE);
   await Bun.sleep(30);
   expect([eve.closed, dee.closed]).toEqual([null, null]); // Eve is still looking
+});
+
+const hello = (name: string, more = {}) => ({ type: 'hello' as const, version: VERSION, token: `token-of-${name}-0123456789`, name, ...more });
+test('a name that is in the room already is asked about: the same person goes on as one player, on both devices', async () => {
+  const s = start(), phone = new Page(s.port, 'Ana'), ben = new Page(s.port, 'Ben');
+  await until(() => ben.view?.players.length === 2);
+  const fold = new Page(s.port, 'Ana', 'den', 'token-of-the-fold-0123456789');
+  expect(await until(() => fold.taken)).toBe('Ana');
+  expect([fold.view, ben.view!.players.length]).toEqual([null, 2]);
+  fold.say({ ...hello('Ana'), token: 'token-of-the-fold-0123456789', itsMe: true });
+  await until(() => fold.view);
+  expect(fold.view!.me).toEqual(phone.view!.me);
+  fold.clue('salty');
+  await until(() => phone.view!.clue || phone.view!.solved.length);
+  expect(phone.view!.clue?.mine ?? true).toBe(true);
+  // One of them going doesn't make her away, and neither device is asked again.
+  phone.ws.close(); await until(() => phone.closed);
+  await s.restart();
+  const again = new Page(s.port, 'Ana', 'den', 'token-of-the-fold-0123456789'), first = new Page(s.port, 'Ana');
+  await until(() => again.view && first.view);
+  expect([again.view!.me.id, first.view!.me.id, again.taken]).toEqual([phone.view!.me.id, phone.view!.me.id, null]);
+});
+
+test('someone who was in the room as two players can become one, with their notifications', async () => {
+  const dir = mkdtempSync(join(tmpdir(), 'griddy-')), store = sqliteStore(dir); cleanup.push(() => rmSync(dir, { recursive: true }));
+  const s = start({ store, notify: { key: 'k', subs: store, send: async () => 'sent' } });
+  const ana = new Page(s.port, 'Ana'), two = new Page(s.port, 'Ana 2'), tab = new Page(s.port, 'Ana 2');
+  await until(() => ana.view?.players.length === 2 && two.view && tab.view);
+  two.say({ type: 'notify', to: { endpoint: 'https://fcm.googleapis.com/fcm/send/two', keys: { p256dh: 'p', auth: 'a' } } });
+  two.say({ ...hello('Ana 2'), name: 'Ana' });
+  await until(() => two.taken);
+  expect(ana.view!.players.length).toBe(2);
+  two.say({ ...hello('Ana 2'), name: 'Ana', itsMe: true });
+  await until(() => [ana, two, tab].every((p) => p.view!.players.length === 1 && p.view!.me.id === ana.view!.me.id));
+  expect(store.subscribers('den', ana.view!.me.id).length).toBe(1);
+  // Leaving for good on one device is leaving on all of them.
+  two.say({ type: 'leave', token: 'token-of-Ana 2-0123456789' });
+  await until(() => ana.left && two.left && tab.left);
+});
+
+test('someone else with the same name takes another, and a page from before the question is not stuck', async () => {
+  const s = start(), ana = new Page(s.port, 'Ana'); await until(() => ana.view);
+  const other = new Page(s.port, 'Ana', 'den', 'token-of-another-0123456789'); await until(() => other.taken);
+  other.say({ ...hello('Anya'), token: 'token-of-another-0123456789' });
+  await until(() => ana.view!.players.length === 2);
+  other.say({ ...hello('Ana'), token: 'token-of-another-0123456789', version: 3 });
+  await Bun.sleep(50);
+  expect(ana.view!.players.map((p) => p.name).sort()).toEqual(['Ana', 'Anya']);
 });
 
 test('room names make safe links', () => {

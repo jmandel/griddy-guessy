@@ -18,6 +18,8 @@ interface Options {
   /** `sending`: a guess on its way, whose result is not known yet. */
   onView(view: View, sending: Guessed | null): void;
   onRefused(why: string): void;
+  /** Someone in the room has this name already: ask if it is them. */
+  onTaken(name: string): void;
   onStatus(status: LinkStatus): void;
   /** The player left for good, here or in another tab. */
   onLeft(): void;
@@ -140,6 +142,9 @@ export class Link {
     if (this.ws?.readyState === WebSocket.OPEN) this.hello();
   }
 
+  /** Whoever has this name in the room already is the person here. */
+  itsMe(name: string) { this.name = name; if (this.ws?.readyState === WebSocket.OPEN) this.hello(true); }
+
   /** Go elsewhere. The player keeps their place in the room. */
   close() {
     if (live.get(this.o.url) === this) live.delete(this.o.url);
@@ -156,8 +161,8 @@ export class Link {
     this.ws?.close();
   }
 
-  private hello() {
-    this.ws!.send(JSON.stringify({ type: 'hello', version: VERSION, token: this.o.token, name: this.name, size: this.o.size } satisfies ToServer));
+  private hello(itsMe?: boolean) {
+    this.ws!.send(JSON.stringify({ type: 'hello', version: VERSION, token: this.o.token, name: this.name, size: this.o.size, itsMe } satisfies ToServer));
     // (A page is taken to be looked at until it says otherwise.)
     this.looking = true;
     this.look();
@@ -191,6 +196,7 @@ export class Link {
       }
       if (m.type !== 'pong') this.show();
       if (m.type === 'refused') this.o.onRefused(m.why);
+      if (m.type === 'taken') this.o.onTaken(m.name);
     };
     ws.onclose = (e) => {
       if (ws !== this.ws) return;

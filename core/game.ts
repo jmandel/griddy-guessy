@@ -95,6 +95,8 @@ export type Event =
   | { type: 'disconnect'; id: PlayerId }
   /** Give up their place, unlike a disconnection. */
   | { type: 'leave'; id: PlayerId }
+  /** Two players turn out to be one person, on two devices: they go on as `into`. */
+  | { type: 'merge'; id: PlayerId; into: PlayerId }
   /** `square` is the one they were looking at when they wrote it. */
   | { type: 'clue'; id: PlayerId; square: Square; word: string }
   | { type: 'pick'; id: PlayerId; clue: number; square: Square | null }
@@ -140,6 +142,22 @@ function handle(s: State, e: Event, now: number): string | undefined {
       remove(s, e.id);
       tell(s, `${me.name} left for good.`);
       return;
+
+    case 'merge': {
+      const other = s.players[e.into];
+      if (!other || e.into === e.id) return 'That player is no longer here.';
+      if (s.clue) {
+        // What either of them gave or knew, the one person did.
+        if (s.clue.by === e.id) Object.assign(s.clue, { by: e.into, name: other.name });
+        if (s.clue.by === e.into) other.square = null;
+        else if (s.clue.knew.includes(e.id) && !s.clue.knew.includes(e.into)) s.clue.knew.push(e.into);
+        s.clue.knew = s.clue.knew.filter((id) => id !== e.id && id !== s.clue!.by);
+        if (s.clue.by === e.into || s.clue.knew.includes(e.into)) delete s.clue.picks[e.into];
+      }
+      remove(s, e.id);
+      tell(s, `${me.name} is ${other.name}, on another device.`);
+      return;
+    }
 
     case 'clue': {
       const word = tidy(e.word, MAX_WORD);
@@ -188,20 +206,25 @@ function join(s: State, id: PlayerId, rawName: string, now: number): string | un
   const known = s.players[id];
   const others = present(s, now).filter((other) => other !== id);
   if (others.length >= MAX_PLAYERS) return `This room is full (${MAX_PLAYERS} players).`;
-  // Someone away doesn't keep a name from being used: it may be the same
-  // person on another device.
-  const taken = new Set(others.map((other) => s.players[other]!.name.toLowerCase()));
-  let unique = name;
-  for (let n = 2; taken.has(unique.toLowerCase()); n++) unique = `${name} ${n}`;
+  if (namesake(s, id, name)) return `There is already someone called ${name} here.`;
   if (known) {
-    Object.assign(known, { name: unique, goneSince: null });
-    if (s.clue?.by === id) s.clue.name = unique;
+    Object.assign(known, { name, goneSince: null });
+    if (s.clue?.by === id) s.clue.name = name;
   } else {
     const longestAway = Object.entries(s.players).sort(([, a], [, b]) => (a.goneSince ?? now) - (b.goneSince ?? now))[0];
     if (Object.keys(s.players).length >= MAX_MEMBERS) remove(s, longestAway![0]);
-    s.players[id] = { name: unique, square: null, goneSince: null };
-    tell(s, `${unique} joined.`);
+    s.players[id] = { name, square: null, goneSince: null };
+    tell(s, `${name} joined.`);
   }
+}
+
+/** Who else in the room, here or away, has the name that `id` wants to go by.
+ *  (Not if they go by it already.) */
+export function namesake(s: State, id: PlayerId, wanted: string): PlayerId | null {
+  const same = (name: string) => name.toLowerCase() === tidy(wanted, MAX_NAME).toLowerCase();
+  if (s.players[id] && same(s.players[id].name)) return null;
+  const last = (other: PlayerId) => s.players[other]!.goneSince ?? Infinity;
+  return Object.keys(s.players).filter((other) => other !== id && same(s.players[other]!.name)).sort((a, b) => (last(a) < last(b) ? 1 : -1))[0] ?? null;
 }
 
 /** What is wrong with a clue, if anything. `used` are the clues already

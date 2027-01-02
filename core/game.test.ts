@@ -1,5 +1,5 @@
 import { describe, expect, test, setDefaultTimeout } from 'bun:test';
-import { AWAY_AFTER, FORGOTTEN_AFTER, MAX_MEMBERS, MAX_PLAYERS, isOver, label, newRoom, nextChange, openSquares, step, viewFor, type Event, type Square, type State } from './game.ts';
+import { AWAY_AFTER, FORGOTTEN_AFTER, MAX_MEMBERS, MAX_PLAYERS, isOver, label, namesake, newRoom, nextChange, openSquares, step, viewFor, type Event, type Square, type State } from './game.ts';
 import { CARDS, wordShown } from './cards.ts';
 import { predict } from './predict.ts';
 import { changes, factsSoFar, resultOf, turnsOf, type At, type Fact } from './record.ts';
@@ -74,9 +74,29 @@ describe('dropping in', () => {
     expect([r.holds('Ana'), r.see('Ana').me.name, r.see('Ana').players.length]).toEqual([square, 'Ana Maria', 1]);
   });
 
-  test('two people with one name are told apart', () => {
-    const r = new Room().join('Ana').do({ type: 'join', id: 'other', name: 'ana' });
-    expect(r.see('other').me.name).toBe('ana 2');
+  test('a name is one person’s, here or away: nobody else can join with it, or change to it', () => {
+    const r = new Room().join('Ana', 'Ben').do({ type: 'join', id: 'other', name: ' ana ' });
+    expect(r.refused).toBe('There is already someone called ana here.');
+    expect(r.state.players.other).toBeUndefined();
+    expect(namesake(r.state, 'other', 'ANA')).toBe('Ana');
+    expect(r.drop('Ana').wait(AWAY_AFTER).do({ type: 'join', id: 'Ben', name: 'Ana' }).refused).toBeDefined();
+    expect(r.see('Ben').me.name).toBe('Ben');
+    expect(r.join('Ana').refused).toBeUndefined();
+  });
+
+  test('two players who are one person become one, with what either of them gave, knew or voted', () => {
+    // The clue of one is the clue of both, so they can't guess it.
+    let r = new Room().join('Ana', 'Ana 2', 'Ben').give(1, 'Ana').give(2, 'Ana 2').give(3, 'Ben').clue('Ana 2', 'salty');
+    const clue = r.state.clue!.id;
+    r.do({ type: 'pick', id: 'Ana', clue, square: 7 }).do({ type: 'merge', id: 'Ana 2', into: 'Ana' });
+    expect(Object.keys(r.state.players)).toEqual(['Ana', 'Ben']);
+    expect(r.see('Ana').clue).toMatchObject({ mine: true, name: 'Ana', square: 2, picks: [] });
+    expect(r.holds('Ana')).toBeNull();
+    expect(r.headlines.at(-1)).toBe('Ana 2 is Ana, on another device.');
+    // One who knew the answer still does.
+    r = new Room().join('Ana', 'Ana 2', 'Ben', 'Cy').give(1, 'Ana').give(2, 'Ana 2', 'Ben').give(3, 'Cy').clue('Ben', 'salty').do({ type: 'merge', id: 'Ana 2', into: 'Ana' });
+    expect([r.see('Ana').clue!.youKnew, r.state.clue!.knew]).toEqual([true, ['Ana']]);
+    expect(r.do({ type: 'merge', id: 'Ana', into: 'Ana' }).refused).toBeDefined();
   });
 
   test('a name is needed, and a full room says so', () => {
@@ -293,12 +313,6 @@ describe('leaving', () => {
     expect(Object.keys(r.state.players)).toEqual(['Ana']);
   });
 
-  test('a name is free again while its player is away', () => {
-    const r = new Room().join('Ana').drop('Ana').wait(AWAY_AFTER).do({ type: 'join', id: 'phone', name: 'Ana' });
-    expect(r.see('phone').me.name).toBe('Ana');
-    expect(r.join('Ana').see('Ana').me.name).toBe('Ana 2');
-  });
-
   test('someone who is gone never holds up the game', () => {
     const r = new Room().join('Ana', 'Ben', 'Cy', 'Dee').drop('Cy').drop('Dee').wait(AWAY_AFTER);
     while (!isOver(r.state)) { r.clue('Ana'); if (r.clueBy('Ana')) r.guess('Ben', 'Ana'); }
@@ -407,7 +421,7 @@ describe('always', () => {
       const id = NAMES[pick(4)]!, other = NAMES[pick(4)]!, what = pick(40);
       if (what < 6) r.join(id);
       else if (what < 9) r.drop(id);
-      else if (what < 10) r.leave(id);
+      else if (what < 10) pick(2) ? r.leave(id) : r.do({ type: 'merge', id, into: other });
       else if (what < 20) r.clue(id);
       else if (what < 32 && r.clueBy(other) && r.state.players[id]) r.guess(id, other, pick(3) > 0);
       else if (what < 35 && r.clueBy(other)) r.do({ type: 'pick', id, clue: r.clueBy(other).id, square: pick(30) });

@@ -9,7 +9,7 @@ import { Game } from './game.tsx';
 import { HowToInstall, InstallOffer } from './install.tsx';
 import { LeaveForGood } from './leave.tsx';
 import { Link, connectEarly, leaveForGood, type Guessed, type LinkStatus } from './link.ts';
-import { InEveryRoom, Sheet } from './menu.tsx';
+import { InEveryRoom, IsItYou, Sheet } from './menu.tsx';
 import { renewNotify } from './notify.tsx';
 import { PastGrids, Review } from './past.tsx';
 import { RoomLink } from './share.tsx';
@@ -116,6 +116,7 @@ function Room({ room, name, size, rename }: { room: string; name: string; size?:
   const [sending, setSending] = useState<Guessed | null>(null);
   const [status, setStatus] = useState<LinkStatus>('fine');
   const [refused, setRefused] = useState<{ why: string; n: number } | null>(null);
+  const [taken, setTaken] = useState<string | null>(null);
   const link = useRef<Link | null>(null);
   useEffect(() => {
     document.title = `${room} – Griddy Guessy`;
@@ -123,8 +124,9 @@ function Room({ room, name, size, rename }: { room: string; name: string; size?:
     let n = 0;
     const l = link.current = new Link({
       url: playUrl(room), token, name, size,
-      onView: (v, s) => { setView(v); setSending(s); setRefused(null); },
+      onView: (v, s) => { setView(v); if (v.me.name.toLowerCase() === l.name.trim().toLowerCase()) setTaken(null); setSending(s); setRefused(null); },
       onRefused: (why) => setRefused({ why, n: ++n }),
+      onTaken: setTaken,
       onStatus: setStatus,
       onOutdated: () => {
         // At once, then every so often, as the new page may still be on its way.
@@ -137,8 +139,11 @@ function Room({ room, name, size, rename }: { room: string; name: string; size?:
     void renewNotify(room, (to) => l.whenIn(() => l.tell({ type: 'notify', to })));
     return () => { l.close(); document.title = 'Griddy Guessy'; };
   }, [room]);
+  const goBy = (n: string) => { rename(n); link.current!.rename(n); };
+  const question = taken !== null && <IsItYou key={taken} room={room} name={taken} suggest={view?.me.name ?? ''} yes={() => { rename(taken); link.current!.itsMe(taken); }} no={(n) => { setTaken(null); goBy(n); }} />;
+  if (!view && question) return <main class="arriving">{question}</main>;
   if (!view) return <main class="arriving"><p class={refused ? '' : 'patient'}>{refused?.why ?? (status === 'cut off' ? `Still trying to reach ${room}…` : `Opening ${room}…`)}</p>{(refused || status === 'cut off') && <a href="#">Back to the start page</a>}</main>;
-  return <Game room={room} view={view} sending={sending} status={status} refused={refused?.why ?? null} send={(m) => { setRefused(null); link.current!.send(m); }} rename={(n) => { rename(n); link.current!.rename(n); }} tell={(to, endpoint) => link.current!.tell({ type: 'notify', to, ...(endpoint ? { endpoint } : {}) })} leaveForGood={() => { leaveRoom(room); location.replace('#'); }} />;
+  return <>{question && <Sheet title={room} close={() => { setTaken(null); goBy(view.me.name); }}>{question}</Sheet>}<Game room={room} view={view} sending={sending} status={status} refused={refused?.why ?? null} send={(m) => { setRefused(null); link.current!.send(m); }} rename={goBy} tell={(to, endpoint) => link.current!.tell({ type: 'notify', to, ...(endpoint ? { endpoint } : {}) })} leaveForGood={() => { leaveRoom(room); location.replace('#'); }} /></>;
 }
 
 render(<App />, document.getElementById('app')!);

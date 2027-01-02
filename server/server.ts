@@ -30,11 +30,12 @@ export interface Config {
   notify?: { key: string; send: Send; subs: Subscriptions };
 }
 
-interface Data { room: string; address: string; id: string | null; connection: Connection; allowance: number; allowanceAt: number; playedAt: number; moves: number }
+interface Data { room: string; address: string; device: string | null; connection: Connection; allowance: number; allowanceAt: number; playedAt: number; moves: number }
 
 const PER_SECOND = 10, BURST = 40;
 
-/** The public id of a device's secret token. */
+/** The public name of a device's secret token: also its player's id, unless
+ *  they said they are someone already in the room. */
 const idOf = (room: string, token: string) => createHash('sha256').update(`${room}\n${token}`).digest('hex').slice(0, 16);
 
 export function serve({ port, store, origins, webDir, maxConnections = 500, maxPerAddress = 40, idleMs = 30 * 60_000, unseenMs = 5 * 60_000, clock = realClock, seed, backup = () => 'off', notify }: Config) {
@@ -62,7 +63,7 @@ export function serve({ port, store, origins, webDir, maxConnections = 500, maxP
         const address = req.headers.get('fly-client-ip') ?? req.headers.get('x-forwarded-for')?.split(',')[0]!.trim() ?? server.requestIP(req)?.address ?? '';
         if (open.size >= maxConnections || (perAddress.get(address) ?? 0) >= maxPerAddress) return new Response('Too many connections.', { status: 503 });
         const now = clock.now();
-        const data = { room, address, id: null, connection: null!, allowance: BURST, allowanceAt: now, playedAt: now, moves: 0 };
+        const data = { room, address, device: null, connection: null!, allowance: BURST, allowanceAt: now, playedAt: now, moves: 0 };
         return server.upgrade(req, { data }) ? undefined : new Response('This address is for WebSockets.', { status: 426 });
       }
       const origin = req.headers.get('origin'), headers = origin && mayConnect(req, url) ? { 'access-control-allow-origin': origin, vary: 'origin' } : undefined;
@@ -101,21 +102,22 @@ export function serve({ port, store, origins, webDir, maxConnections = 500, maxP
         if (m.type === 'ping') return d.connection.send({ type: 'pong' });
         if (m.type === 'looking') return rooms.look(d.room, d.connection, m.on);
         if (m.type === 'notify') {
-          if (!notify || !d.id) return;
+          const id = rooms.who(d.room, d.connection);
+          if (!notify || !id) return;
           const to = asSubscription(m.to);
-          if (to) notify.subs.subscribe(d.room, d.id, to);
-          else if (m.endpoint) notify.subs.unsubscribe(d.room, d.id, m.endpoint);
+          if (to) notify.subs.subscribe(d.room, id, to);
+          else if (m.endpoint) notify.subs.unsubscribe(d.room, id, m.endpoint);
           return;
         }
         if (m.type === 'hello' && m.version < OLDEST) return d.connection.send({ type: 'reload' });
         d.playedAt = now;
         if (m.type === 'hello' || m.type === 'leave') {
-          const id = idOf(d.room, m.token);
-          if (d.id && d.id !== id) return ws.close(1008, 'One player per connection.');
-          d.id = id;
+          const device = idOf(d.room, m.token);
+          if (d.device && d.device !== device) return ws.close(1008, 'One player per connection.');
+          d.device = device;
         } else d.moves++;
-        if (m.type === 'leave') notify?.subs.unsubscribe(d.room, d.id!);
-        rooms.receive(d.room, d.connection, d.id, m);
+        if (m.type === 'leave') notify?.subs.unsubscribe(d.room, store.who(d.room, d.device!));
+        if (d.device) rooms.receive(d.room, d.connection, d.device, m);
       },
       close(ws) {
         open.delete(ws);
@@ -137,9 +139,9 @@ export function serve({ port, store, origins, webDir, maxConnections = 500, maxP
     for (const { data } of open) lastPlay.set(data.room, Math.max(lastPlay.get(data.room) ?? 0, data.playedAt));
     const now = clock.now();
     for (const ws of open) {
-      const { room, id, playedAt } = ws.data;
+      const { room, connection, playedAt } = ws.data;
       // (One with no player yet was opened early, by a start page.)
-      const seen = id ? rooms.lastLooked(room) ?? playedAt : playedAt;
+      const seen = rooms.who(room, connection) ? rooms.lastLooked(room) ?? playedAt : playedAt;
       if (now - lastPlay.get(room)! >= idleMs || now - seen >= unseenMs) ws.close(CLOSED_IDLE, 'idle');
     }
     cancelSweep = clock.after(Math.min(idleMs, 60_000), sweep);

@@ -179,6 +179,9 @@ dialog::backdrop { background: #0a0e28a6; }
 .menu .hint a { color: var(--ink); }
 .menu details { margin: -.4rem 0; } .menu details p { margin-bottom: .7rem; }
 .leaving { display: grid; gap: .7rem; flex-basis: 100%; padding: .4rem 0 .6rem; } .leaving p { color: var(--ink); }
+
+.isItYou { display: grid; gap: 1rem; } .isItYou h2 { font-size: 1.4rem; overflow-wrap: anywhere; } .isItYou p { margin: 0; } .isItYou .line { flex-wrap: wrap; }
+.isItYou label { color: var(--quiet); } .isItYou input { color: var(--ink); }
 /* A switch: off is an empty outline, on is filled and to the right. */
 .switch { display: flex; justify-content: space-between; align-items: center; gap: 1rem; min-height: 2.75rem; font-weight: 600; cursor: pointer; }
 .menu .switch { color: var(--ink); font-size: 1rem; }
