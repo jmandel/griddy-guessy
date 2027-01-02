@@ -228,6 +228,14 @@ describe('holding the same square', () => {
     expect(r.guess('Ben', 'Ana').see('Ben').solved.length).toBe(1);
   });
 
+  test('everyone can look back at the clues so far, but not at where a missed one belonged', () => {
+    const r = new Room().join('Ana', 'Ben').give(7, 'Ana').give(8, 'Ben').clue('Ana', 'salty').guess('Ben', 'Ana').give(3, 'Ana').clue('Ben', 'briny');
+    r.do({ type: 'guess', id: 'Ana', clue: r.state.clue!.id, square: 20 });
+    expect(r.see('Ana').log).toEqual([{ word: 'salty', name: 'Ana', guesser: 'Ben', guess: 7, right: true }, { word: 'briny', name: 'Ben', guesser: 'Ana', guess: 20, right: false }]);
+    expect(r.see('Ben').log).toEqual(r.see('Ana').log);
+    expect(r.newGrid('Ana').see('Ana').log).toEqual([]);
+  });
+
   test('the last square may be in several hands, and still gets its clue and its guess', () => {
     const r = new Room(3, 4).join('Ana', 'Ben').playDownTo(1, 'Ana', 'Ben');
     expect(r.holds('Ana')).toBe(r.holds('Ben'));

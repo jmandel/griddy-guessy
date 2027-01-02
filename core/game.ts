@@ -329,6 +329,8 @@ export interface View {
   players: { id: PlayerId; name: string; you: boolean; doing: 'thinking' | 'clue' | 'waiting' | 'away' }[];
   /** `square` only if you gave the clue. */
   clue: { id: number; name: string; word: string; mine: boolean; square: Square | null; picks: { name: string; you: boolean; square: Square }[] } | null;
+  /** Every clue of this grid that has had its guess, in order, as it was played. */
+  log: { word: string; name: string; guesser: string; guess: Square; right: boolean }[];
   solved: { square: Square; word: string; name: string }[];
   /** `square`, where it really went, only once the game is over. */
   missed: { square: Square | null; guess: Square; word: string; name: string }[];
@@ -351,6 +353,7 @@ export function viewFor(s: State, id: PlayerId, now: number): View | null {
       square: c.by === id ? c.square : null,
       picks: Object.entries(c.picks).map(([pid, square]) => ({ name: s.players[pid]!.name, you: pid === id, square })),
     },
+    log: s.guesses.map(({ word, name, guesser, guess, square }) => ({ word, name, guesser, guess, right: guess === square })),
     solved: s.guesses.filter((g) => g.guess === g.square).map(({ square, word, name }) => ({ square, word, name })),
     missed: s.guesses.filter((g) => g.guess !== g.square).map(({ square, guess, word, name }) => ({ square: over ? square : null, guess, word, name })),
     news: s.news,

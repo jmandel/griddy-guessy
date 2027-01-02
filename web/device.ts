@@ -42,6 +42,10 @@ const save = (k: string, rooms: string[]) => write(k, JSON.stringify(rooms.slice
 export const declined = () => read('no app') !== null;
 export const decline = () => write('no app', 'yes');
 
+/** Whether they like to see the clues so far. */
+export const logOpen = () => read('log') === 'open';
+export const keepLogOpen = (open: boolean) => write('log', open ? 'open' : 'closed');
+
 /** Rooms this device has a place in, latest first. */
 export const myRooms = () => list('rooms');
 /** Rooms left for good: only pressing Join goes back to one, never a link,

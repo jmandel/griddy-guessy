@@ -5,6 +5,7 @@ import { Board, Tile } from './board.tsx';
 import { ClueOnTable } from './clue.tsx';
 import { InstallOffer } from './install.tsx';
 import { LeaveForGood } from './leave.tsx';
+import { Log } from './log.tsx';
 import { InEveryRoom, Sheet } from './menu.tsx';
 import { NotifySwitch } from './notify.tsx';
 import { RoomLink, ShareLink } from './share.tsx';
@@ -78,6 +79,7 @@ export function Game({ room, view, sending, status, refused, send, rename, tell,
           <MyCard view={view} send={send} />
         </>}
         <People room={room} view={view} />
+        {!view.over && <Log view={view} />}
       </section>
     </main>
     {menu && <Menu room={room} view={view} send={send} rename={rename} tell={tell} leaveForGood={leaveForGood} close={() => setMenu(false)} />}

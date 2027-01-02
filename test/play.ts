@@ -141,6 +141,10 @@ try {
   await ana.getByLabel('Your clue').fill('Sandwich'); await ana.getByRole('button', { name: 'Give clue' }).click(); await ana.getByText('has already been a clue in this grid').waitFor();
   check((await ana.getByLabel('Your clue').inputValue()) === 'Sandwich', 'a clue cannot be repeated in the same grid, and what was typed stays to be changed');
 
+  await ben.getByText('Clues so far').click(); await ben.locator('.log li').nth(1).waitFor();
+  check((await ben.locator('.log li').first().innerText()).replace(/\s+/g, ' ') === `thunderstorm ${cys} Cy’s clue, guessed by Ben`, 'the clues so far can be looked back at, newest first');
+  await ben.reload(); await ben.locator('.log li').first().waitFor({ timeout: 8000 }); check(true, 'and stay open once opened'); await shot(ben, '13-log-laptop');
+  await cy.getByText('Clues so far').click(); await cy.screenshot({ path: `${shots}13-log-small.png`, fullPage: true }); await cy.getByText('Clues so far').click();
   // A reload, and nobody notices.
   const [square, before] = [(await mySquare(ana))!, await ben.locator('.people').textContent()];
   await ana.reload(); await ana.waitForSelector('.game');
