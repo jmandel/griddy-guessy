@@ -74,7 +74,7 @@ export function Game({ room, view, sending, status, refused, send, rename, tell,
       <section class="panel">
         {notice && <p class={`news ${notice === result || notice === refused || notice === peek ? 'loud' : ''}`} role="status" key={notice}>{notice}</p>}
         {view.over ? <Over room={room} view={view} send={send} /> : <>
-          <ClueOnTable view={view} lockIn={lockIn} />
+          <ClueOnTable view={view} lockIn={lockIn} fillIn={() => send({ type: 'fillIn', clue: clue!.id })} />
           <MyCard view={view} send={send} />
         </>}
         <People room={room} view={view} />

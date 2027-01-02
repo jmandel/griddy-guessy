@@ -4,7 +4,7 @@
 import { SIZES, type Square, type View } from './game.ts';
 
 /** Raise this when the messages or the view change. */
-export const VERSION = 4;
+export const VERSION = 5;
 /** The oldest pages that still work with this server. One from before then can
  *  only be told to fetch itself again, which leaves its player waiting until
  *  the new page is published, a minute or so after the server. So raise this
@@ -22,6 +22,7 @@ export type ToServer =
   | { type: 'clue'; square: Square; word: string }
   | { type: 'pick'; clue: number; square: Square | null }
   | { type: 'guess'; clue: number; square: Square }
+  | { type: 'fillIn'; clue: number }
   | { type: 'newGrid'; round: number; size: number }
   /** Whether someone has the room in front of them on this page. */
   | { type: 'looking'; on: boolean }
@@ -71,6 +72,7 @@ export function parseToServer(text: string): ToServer | null {
     case 'notify': return { type: 'notify', to: m.to ?? null, ...(str(m.endpoint, 1000) ? { endpoint: m.endpoint } : {}) };
     case 'pick': return int(m.clue) && (m.square === null || int(m.square)) ? { type: 'pick', clue: m.clue, square: m.square } : null;
     case 'guess': return int(m.clue) && int(m.square) ? { type: 'guess', clue: m.clue, square: m.square } : null;
+    case 'fillIn': return int(m.clue) ? { type: 'fillIn', clue: m.clue } : null;
     case 'newGrid': return int(m.round) && int(m.size) ? { type: 'newGrid', round: m.round, size: m.size } : null;
     default: return null;
   }

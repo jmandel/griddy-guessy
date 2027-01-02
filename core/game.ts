@@ -13,8 +13,8 @@
 //
 // The game cannot get stuck. A clue is final, so every clue and every guess
 // brings the end nearer. Whoever is here with no clue out
-// holds an open square while there is one. A clue nobody here could guess is
-// filled in. So two people who are here always have a move between them,
+// holds an open square while there is one. A clue nobody could guess is filled
+// in, and one that only people who are away could guess can be, by those here. So two people who are here always have a move between them,
 // whoever else has left, and however they left.
 
 import { CARDS, TURNS, wordShown, type Laid } from './cards.ts';
@@ -101,6 +101,8 @@ export type Event =
   | { type: 'clue'; id: PlayerId; square: Square; word: string }
   | { type: 'pick'; id: PlayerId; clue: number; square: Square | null }
   | { type: 'guess'; id: PlayerId; clue: number; square: Square }
+  /** Nobody here can guess the clue, and they won't wait for those who can. */
+  | { type: 'fillIn'; id: PlayerId; clue: number }
   | { type: 'newGrid'; id: PlayerId; round: number; size: number }
   | { type: 'tick' };
 
@@ -123,7 +125,7 @@ export function step(state: State, event: Event, now: number): Outcome {
   forget(s, now);
   const refused = handle(s, event, now);
   if (refused) return { state, refused };
-  fillInIfEveryoneKnew(s, now);
+  fillInIfEveryoneKnew(s);
   for (const id of Object.keys(s.players)) draw(s, id, now);
   return { state: s };
 }
@@ -188,6 +190,15 @@ function handle(s: State, e: Event, now: number): string | undefined {
       const clue = s.clue!;
       settle(s, clue, e.square, me.name);
       tell(s, `${me.name} guessed ${label(s, e.square)} for “${clue.word}”. ${e.square === clue.square ? 'Right!' : 'That was wrong, and the clue is used up.'}`, true);
+      return;
+    }
+
+    case 'fillIn': {
+      const { clue } = s;
+      if (clue?.id !== e.clue) return 'That clue is no longer on the table.';
+      if (!awaited(s, now).length) return 'Someone here can guess it.';
+      settle(s, clue, clue.square, null);
+      tell(s, `${me.name} filled in “${clue.word}” at ${label(s, clue.square)}, because nobody here could guess it.`, true);
       return;
     }
 
@@ -299,15 +310,25 @@ function settle(s: State, clue: Clue, guess: Square, guesser: string | null) {
   s.guesses.push({ clue: clue.id, square: clue.square, guess, word: clue.word, name: clue.name, guesser });
 }
 
-/** When all the others here held a clue's square, there is nobody to guess
- *  it. Someone away is not waited for. */
-function fillInIfEveryoneKnew(s: State, now: number) {
+/** When everyone else in the room held a clue's square, there is nobody to
+ *  guess it. Someone away counts: they may be back in a moment to guess. */
+function fillInIfEveryoneKnew(s: State) {
   const { clue } = s;
   if (!clue) return;
-  const others = present(s, now).filter((id) => id !== clue.by);
+  const others = Object.keys(s.players).filter((id) => id !== clue.by);
   if (!others.length || !others.every((id) => clue.knew.includes(id))) return;
   settle(s, clue, clue.square, null);
   tell(s, `Everyone had ${label(s, clue.square)}, so “${clue.word}” is filled in.`, true);
+}
+
+/** Who could still guess the clue, when nobody of them is here but someone
+ *  who knows the answer is. Those here can wait for them, or not. */
+function awaited(s: State, now: number): PlayerId[] {
+  const { clue } = s;
+  if (!clue) return [];
+  const here = present(s, now).filter((id) => id !== clue.by);
+  if (!here.length || !here.every((id) => clue.knew.includes(id))) return [];
+  return Object.keys(s.players).filter((id) => id !== clue.by && !clue.knew.includes(id));
 }
 
 function forget(s: State, now: number) {
@@ -357,8 +378,9 @@ export interface View {
   over: boolean;
   me: { id: PlayerId; name: string; square: Square | null };
   players: { id: PlayerId; name: string; you: boolean; doing: 'thinking' | 'clue' | 'waiting' | 'away' }[];
-  /** `square` only if you gave the clue, or held the same square (`youKnew`). */
-  clue: { id: number; name: string; word: string; mine: boolean; youKnew: boolean; knew: string[]; square: Square | null; picks: { name: string; you: boolean; square: Square }[] } | null;
+  /** `square` only if you gave the clue, or held the same square (`youKnew`).
+   *  `awaited`: those who could guess it, if none of them is here. */
+  clue: { id: number; name: string; word: string; mine: boolean; youKnew: boolean; knew: string[]; awaited: string[]; square: Square | null; picks: { name: string; you: boolean; square: Square }[] } | null;
   solved: { square: Square; word: string; name: string }[];
   /** `square`, where it really went, only once the game is over. */
   missed: { square: Square | null; guess: Square; word: string; name: string }[];
@@ -379,6 +401,7 @@ export function viewFor(s: State, id: PlayerId, now: number): View | null {
     clue: c && {
       id: c.id, name: c.name, word: c.word, mine: c.by === id, youKnew: c.knew.includes(id),
       knew: c.knew.flatMap((pid) => (pid !== id && s.players[pid]?.name) || []),
+      awaited: awaited(s, now).map((pid) => s.players[pid]!.name),
       square: c.by === id || c.knew.includes(id) ? c.square : null,
       picks: Object.entries(c.picks).map(([pid, square]) => ({ name: s.players[pid]!.name, you: pid === id, square })),
     },

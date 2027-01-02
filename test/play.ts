@@ -65,6 +65,9 @@ async function turn(giver: Page, guesser: Page, word: string, wrong: boolean) {
   await guesser.locator('.clue b, .filled > span').filter({ hasText: new RegExp(`^${word}$`) }).first().waitFor({ timeout: 70_000 });
   if (await clue(guesser, word).count()) {
     const held = await mySquare(guesser);
+    // (Both had it, and Cy, who could guess, is away.)
+    const fill = giver.getByRole('button', { name: 'Fill it in' });
+    if (await fill.count()) { await fill.click(); await clue(guesser, word).waitFor({ state: 'detached' }); return false; }
     guessed = true;
     await guess(guesser, word, wrong ? (await guesser.locator(`.square:not(:has(.filled)):not([data-square=${square}], [data-square=${held}])`).first().getAttribute('data-square'))! : square);
   }

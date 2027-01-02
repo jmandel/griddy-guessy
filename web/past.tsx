@@ -117,7 +117,7 @@ function Answer({ grid, turn, yours }: { grid: GridRecord; turn: Turn; yours: Sq
       {turn.was.length > 0 && <p>{turn.name} first wrote {people(turn.was.map((w) => `“${w}”`))}.</p>}
       {turn.same.length > 0 && <p>{people(turn.same)} had the same square.</p>}
       {turn.guess ? <p>{turn.guess.name} locked in {at(turn.guess.square)} after {seconds < 90 ? `${seconds} seconds` : `${Math.round(seconds / 60)} minutes`}. {turn.guess.right ? 'Right.' : 'Wrong.'}</p>
-        : turn.end === 'filled' ? <p>Everyone had that square, so it was filled in.</p> : <p>Nobody guessed it.</p>}
+        : turn.end === 'filled' ? <p>Nobody there could guess it, so it was filled in.</p> : <p>Nobody guessed it.</p>}
       {turn.standing.length > 0 && <p>Votes: {turn.standing.map((v) => `${v.name} ${label(grid, v.square)}`).join(', ')}.</p>}
       {moved.length > 0 && <p>Before that: {moved.map((v) => `${v.name} ${label(grid, v.square!)}`).join(', ')}.</p>}
     </div>

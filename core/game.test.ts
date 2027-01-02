@@ -244,10 +244,25 @@ describe('holding the same square', () => {
     for (const id of ['Ana', 'Ben']) expect(openSquares(r.state)).toContain(r.holds(id)!);
   });
 
-  test('the same goes as soon as the only person who could guess is away', () => {
-    const r = same().clue('Ana').drop('Cy').wait(AWAY_AFTER - 1);
-    expect(r.see('Ana').clue).not.toBeNull();
-    expect(r.wait(1).see('Ana').solved.length).toBe(1);
+  test('someone away who could guess is waited for, unless those here choose to fill it in', () => {
+    const fill = (r: Room, id: string) => r.do({ type: 'fillIn', id, clue: r.state.clue!.id });
+    let r = same().clue('Ana', 'salty');
+    expect(fill(r, 'Ana').refused).toBe('Someone here can guess it.');
+    r.drop('Cy').wait(60 * 60_000);
+    expect(r.see('Ben').clue).toMatchObject({ word: 'salty', awaited: ['Cy'] });
+    // Back again, Cy can guess as if nothing had happened.
+    expect(r.join('Cy').see('Ana').clue!.awaited).toEqual([]);
+    expect(fill(r, 'Ben').refused).toBeDefined();
+    expect(r.guess('Cy', 'Ana').see('Cy').solved.length).toBe(1);
+
+    r = same().clue('Ana', 'salty').drop('Cy').wait(AWAY_AFTER);
+    expect(fill(r, 'Ben').see('Ana').solved.length).toBe(1);
+    expect(r.headlines.at(-1)).toBe('Ben filled in “salty” at C2, because nobody here could guess it.');
+
+    // Whoever leaves for good is not waited for.
+    expect(same().clue('Ana', 'salty').leave('Cy').see('Ana').solved.length).toBe(1);
+    // Alone, you wait: everyone else can still guess.
+    expect(new Room().join('Ana', 'Ben').give(1, 'Ana').give(2, 'Ben').clue('Ana').drop('Ben').wait(AWAY_AFTER).see('Ana').clue!.awaited).toEqual([]);
   });
 
   test('with two players it only happens when the last square is all there is', () => {
@@ -423,6 +438,7 @@ describe('always', () => {
       else if (what < 9) r.drop(id);
       else if (what < 10) pick(2) ? r.leave(id) : r.do({ type: 'merge', id, into: other });
       else if (what < 20) r.clue(id);
+      else if (what < 22 && r.state.clue) r.do({ type: 'fillIn', id, clue: r.state.clue.id });
       else if (what < 32 && r.clueBy(other) && r.state.players[id]) r.guess(id, other, pick(3) > 0);
       else if (what < 35 && r.clueBy(other)) r.do({ type: 'pick', id, clue: r.clueBy(other).id, square: pick(30) });
       else if (what < 39) r.wait([100, AWAY_AFTER, FORGOTTEN_AFTER][pick(3)]!);
@@ -445,8 +461,9 @@ describe('always', () => {
   });
 
   /** Moves that someone who is here could make now: give a clue, or guess one. */
-  const moves = ({ players, clue }: State) => Object.entries(players).filter(([, p]) => p.goneSince === null).flatMap(([id, p]) => (
-    clue ? (clue.by !== id && !clue.knew.includes(id) ? ['guess'] : []) : p.square !== null ? ['clue'] : []));
+  const moves = (s: State, now: number) => movesOf(s, (id) => !step(s, { type: 'fillIn', id, clue: s.clue!.id }, now).refused);
+  const movesOf = ({ players, clue }: State, canFillIn: (id: string) => boolean) => Object.entries(players).filter(([, p]) => p.goneSince === null).flatMap(([id, p]) => (
+    clue ? (clue.by !== id && !clue.knew.includes(id) ? ['guess'] : canFillIn(id) ? ['fillIn'] : []) : p.square !== null ? ['clue'] : []));
 
   test('nobody is ever stuck: with two people here, one of them always has a move', () => {
     let seen = 0;
@@ -457,7 +474,7 @@ describe('always', () => {
       const here = Object.values(later.players).filter((p) => p.goneSince === null).length;
       if (isOver(later) || here < 2) return;
       seen++;
-      if (!moves(later).length) throw new Error(`stuck: ${JSON.stringify(later)}`);
+      if (!moves(later, r.now + AWAY_AFTER).length) throw new Error(`stuck: ${JSON.stringify(later)}`);
     });
     expect(seen).toBeGreaterThan(5_000);
   });
@@ -467,7 +484,7 @@ describe('always', () => {
       const s = step(state, { type: 'tick' }, now + AWAY_AFTER).state;
       const here = Object.entries(s.players).filter(([, p]) => p.goneSince === null);
       if (isOver(s) || here.length !== 1 || s.clue?.by === here[0]![0]) return;
-      expect(moves(s)).not.toBeEmpty();
+      expect(moves(s, now + AWAY_AFTER)).not.toBeEmpty();
     });
   });
 
