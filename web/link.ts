@@ -27,7 +27,7 @@ interface Options {
   onOutdated(): void;
 }
 
-const UNTOUCHED = 10 * 60_000, CUT_OFF_AFTER = 4000, PING_EVERY = 10_000, SILENT_AFTER = 8000, FRESH_FOR = 5000;
+const UNTOUCHED = 10 * 60_000, CUT_OFF_AFTER = 4000, PING_EVERY = 10_000, SILENT_AFTER = 8000, FRESH_FOR = 5000, MOVE_ANSWERED_IN = 4000;
 const TOUCHES = ['pointerdown', 'pointermove', 'keydown', 'scroll'];
 
 /** The open room's connection, by address. */
@@ -73,7 +73,7 @@ export class Link {
   private ws: WebSocket | null = null;
   private view: View | null = null;
   /** Moves the server hasn't dealt with yet, shown as if it had. */
-  private moves: { n: number; m: ToServer }[] = [];
+  private moves: { n: number; m: ToServer }[] = []; // (0 is not sent yet)
   private sent = 0;
   private tries = 0;
   private retry = 0;
@@ -99,13 +99,21 @@ export class Link {
     this.open();
   }
 
+  /** Make a move. If the connection is gone, or goes before the answer comes,
+   *  it is made again on the next one. Every move says what it is about (which
+   *  clue, which square), so one that did arrive can't count twice. */
   send(m: ToServer) {
-    if (this.ws?.readyState === WebSocket.OPEN) {
-      this.ws.send(JSON.stringify(m));
-      this.moves.push({ n: ++this.sent, m });
-      this.show();
-    } else this.o.onRefused('You are not connected right now. Try again in a moment.');
+    this.moves.push({ n: 0, m });
+    if (this.ws?.readyState === WebSocket.OPEN && this.greeted) this.pass(this.moves.at(-1)!);
+    this.show();
   }
+  private pass(move: { n: number; m: ToServer }) {
+    move.n = ++this.sent;
+    this.ws!.send(JSON.stringify(move.m));
+    this.expectAnswer(MOVE_ANSWERED_IN);
+  }
+  /** Whether this connection has said who we are. */
+  private greeted = false;
 
   /** Stop, and let someone else finish with the connection. */
   handOver(): WebSocket | null {
@@ -166,6 +174,9 @@ export class Link {
     // (A page is taken to be looked at until it says otherwise.)
     this.looking = true;
     this.look();
+    if (this.greeted) return;
+    this.greeted = true;
+    for (const move of this.moves) if (!move.n) this.pass(move);
   }
 
   private open() {
@@ -173,7 +184,8 @@ export class Link {
     const left = leaving.get(this.o.url);
     if (left) { void left.then(() => { if (!this.ended) this.open(); }); return; }
     const ws = this.ws = takeEarly(this.o.url) ?? new WebSocket(this.o.url);
-    this.moves = [];
+    this.greeted = false;
+    for (const move of this.moves) move.n = 0;
     this.sent = 0;
     // A connection that never opens counts as dead too.
     this.expectAnswer();
@@ -186,7 +198,7 @@ export class Link {
       const m: Sent = JSON.parse(data);
       if (m.type === 'left') { this.close(); return this.o.onLeft(); }
       if (m.type === 'reload') { this.close(); return this.o.onOutdated(); }
-      this.moves = this.moves.filter(({ n }) => n > m.done);
+      this.moves = this.moves.filter(({ n }) => !n || n > m.done);
       if (m.type === 'view') {
         this.view = m.view;
         this.onceIn?.(); this.onceIn = null;
@@ -194,6 +206,7 @@ export class Link {
         clearTimeout(this.cutOff); this.cutOff = 0;
         this.o.onStatus('fine');
       }
+      if (this.moves.some(({ n }) => n)) this.expectAnswer(MOVE_ANSWERED_IN);
       if (m.type !== 'pong') this.show();
       if (m.type === 'refused') this.o.onRefused(m.why);
       if (m.type === 'taken') this.o.onTaken(m.name);
@@ -223,7 +236,7 @@ export class Link {
     this.expectAnswer();
   }
 
-  private expectAnswer() { this.overdue ||= setTimeout(() => { this.overdue = 0; this.lost(); }, SILENT_AFTER) as unknown as number; }
+  private expectAnswer(within = SILENT_AFTER) { this.overdue ||= setTimeout(() => { this.overdue = 0; this.lost(); }, within) as unknown as number; }
 
   private hide = () => { const ws = this.ws; this.ws = null; clearTimeout(this.retry); clearTimeout(this.overdue); this.overdue = 0; ws?.close(); };
 

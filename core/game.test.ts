@@ -140,6 +140,12 @@ describe('clues and guesses', () => {
     expect(r.see('Ben').clue!.word).toBe('salty');
   });
 
+  test('a move made again, because its answer was lost, does nothing and is no mistake', () => {
+    const r = new Room().join('Ana', 'Ben').give(1, 'Ana').give(2, 'Ben'), twice = (e: Event) => { r.do(e); const after = r.state; r.do(e); expect([e.type, r.refused]).toEqual([e.type, undefined]); expect(r.state).toEqual(after); };
+    twice({ type: 'clue', id: 'Ana', square: 1, word: 'salty' });
+    const clue = r.state.clue!.id; twice({ type: 'pick', id: 'Ben', clue, square: 3 }); twice({ type: 'guess', id: 'Ben', clue, square: 1 });
+  });
+
   test('nobody guesses their own clue', () => {
     const r = new Room().join('Ana', 'Ben').clue('Ana').guess('Ana', 'Ana');
     expect(r.refused).toBe('The others guess your clue.');

@@ -82,9 +82,9 @@ export function serve({ port, store, origins, webDir, maxConnections = 500, maxP
       return new Response('Not found', { status: 404 });
     },
     websocket: {
-      // Bun pings, and closes a connection silent for this many seconds: a
-      // phone that vanished without saying goodbye.
-      idleTimeout: 30,
+      // Bun pings, and closes a connection silent for this long (in seconds, and
+      // it can take twice that): a phone that vanished without saying goodbye.
+      idleTimeout: 10,
       sendPings: true,
       maxPayloadLength: 2048,
       open(ws) {

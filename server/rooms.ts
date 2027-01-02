@@ -99,6 +99,7 @@ export class Rooms {
     const theirs = [...room.connections].filter(([, pid]) => pid === id).map(([other]) => other);
     for (const other of theirs) room.drop(other);
     room.apply({ type: 'leave', id });
+    this.store.letGo(name, id);
     for (const other of new Set([c, ...theirs])) { other.send({ type: 'left' }); other.close(CLOSED_LEFT); }
     this.letGo(room);
   }

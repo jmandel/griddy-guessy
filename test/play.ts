@@ -229,6 +229,17 @@ try {
   check((await mySquare(stranger)) !== null, 'and someone else takes another name');
   await stranger.context().close();
 
+  // A connection that dies without a word: a move made on it is made again on the next.
+  if (server) {
+    const line = async (name: string, page: Page) => { await page.goto(`${site}#line`); await page.getByLabel('Your name').fill(name); await page.getByRole('button', { name: 'Join line' }).click(); await page.waitForSelector('.game'); };
+    const p = await iPhone(false, 'about:blank'), q = await iPhone(false, 'about:blank'); let dead = false, made = 0;
+    await p.routeWebSocket(/\/play/, (ws) => { const real = ws.connectToServer(), broken = made++ < 1; ws.onMessage((m) => { if (!(dead && broken)) real.send(m); }); real.onMessage((m) => { if (!(dead && broken)) ws.send(m); }); });
+    await line('Dot', p); await line('Eli', q); dead = true;
+    await p.getByLabel('Your clue').fill('zephyr'); await p.getByRole('button', { name: 'Give clue' }).click(); await q.locator('.clue b').getByText('zephyr').waitFor({ timeout: 12_000 });
+    check(made === 2, 'a clue given on a dead connection still arrives, on the next one');
+    await p.context().close(); await q.context().close();
+  }
+
   // A tab in the background is let go, and is back without a word when it is looked at.
   if (server) {
     const tab = await iPhone(false, `${site}#alone`); await tab.getByLabel('Your name').fill('Fay'); await tab.getByRole('button', { name: 'Join alone' }).click(); await tab.waitForSelector('.game');

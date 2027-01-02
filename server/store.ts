@@ -41,6 +41,8 @@ export interface Store {
   who(room: string, device: string): PlayerId;
   /** This device is that player, and so is any other that was `from`. */
   isNow(room: string, device: string, player: PlayerId, from: PlayerId): void;
+  /** The player left for good: each of their devices is one of its own again. */
+  letGo(room: string, player: PlayerId): void;
 }
 
 const SCHEMA = `
@@ -116,6 +118,7 @@ export function sqliteStore(dir: string): Store & Subscriptions & { close(): voi
       for (const t of ['devices', 'subscriptions']) db.query(`UPDATE ${t} SET player = ? WHERE room = ? AND player = ?`).run(player, room, from);
       db.query('INSERT OR REPLACE INTO devices VALUES (?, ?, ?)').run(room, device, player);
     }),
+    letGo(room: string, player: string) { db.query('DELETE FROM devices WHERE room = ? AND player = ?').run(room, player); },
     /** Rooms nobody has played in for long start afresh. Their records stay. */
     forgetRooms(olderThan: number) {
       db.query('DELETE FROM rooms WHERE saved < ?').run(olderThan);
@@ -155,4 +158,4 @@ function importFiles(dir: string, keep: (room: string, format: number, state: st
 }
 
 /** Keeps nothing, for tests that don't look. */
-export const noStore: Store = { load: () => null, save() {}, past: () => [], record: () => null, who: (_, device) => device, isNow() {} };
+export const noStore: Store = { load: () => null, save() {}, past: () => [], record: () => null, who: (_, device) => device, isNow() {}, letGo() {} };

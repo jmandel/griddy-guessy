@@ -156,7 +156,8 @@ function handle(s: State, e: Event, now: number): string | undefined {
 
     case 'clue': {
       const word = tidy(e.word, MAX_WORD);
-      if (s.clue?.by === e.id) return 'Your clue is already on the table.';
+      // (A page that heard no answer makes its move again, here and below.)
+      if (s.clue?.by === e.id) return s.clue.square === e.square && s.clue.word === word ? undefined : 'Your clue is already on the table.';
       if (e.square !== me.square) return 'That square is no longer yours.';
       if (s.clue) return `${s.clue.name}’s clue has to be guessed first.`;
       const why = whyNotClue(s, s.guesses, e.square, e.word);
@@ -176,6 +177,7 @@ function handle(s: State, e: Event, now: number): string | undefined {
     }
 
     case 'guess': {
+      if (s.guesses.some((g) => g.clue === e.clue && g.guesser === me.name)) return;
       const why = whyNotGuess(s, e.id, e.clue, e.square);
       if (why) return why;
       const clue = s.clue!, votes = Object.entries({ ...clue.picks, [e.id]: e.square }).map(([id, square]) => ({ name: s.players[id]!.name, square }));
