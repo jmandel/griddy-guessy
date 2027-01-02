@@ -111,11 +111,15 @@ try {
   await ana.getByText('Cy has voted').waitFor();
   for (const [p, n] of [[ana, 'phone'], [ben, 'laptop'], [cy, 'small-dark-large-text']] as const) { await p.waitForTimeout(250); await shot(p, `3-guessing-${n}`); await noSideways(p, n); }
   // Screens about as wide as they are tall, or wider: everything in sight at once, and nothing squeezed.
-  for (const [n, width, height] of [['a foldable opened out', 852, 760], ['the same, turned', 883, 729], ['a laptop', 1280, 680], ['a tablet', 820, 1106]] as const) {
+  for (const [n, width, height] of [['a foldable opened out', 682, 577], ['a larger one', 852, 760], ['the same, turned', 883, 729], ['a laptop', 1280, 680], ['a tablet', 820, 1106]] as const) {
     await ana.setViewportSize({ width, height }); await ana.waitForTimeout(400);
     const m = await ana.evaluate(() => { const q = document.querySelector('.square')!.getBoundingClientRect(); return { fonts: new Set([...document.querySelectorAll('.cols span')].map((w) => getComputedStyle(w).fontSize)).size, side: q.width, square: Math.abs(q.width - q.height) < 1, fits: document.documentElement.scrollHeight <= innerHeight && document.documentElement.scrollWidth <= innerWidth }; });
-    check(m.fonts === 1 && m.square && m.side >= 70 && m.fits, `${n}: squares of ${Math.round(m.side)} pixels, column words all one size, and nothing to scroll to`);
+    check(m.fonts === 1 && m.square && m.side >= (width < 700 ? 55 : 70) && m.fits, `${n}: squares of ${Math.round(m.side)} pixels, column words all one size, and nothing to scroll to`);
   }
+  // The menu is the same narrow sheet on any of them.
+  await ana.setViewportSize({ width: 682, height: 577 }); await ana.getByRole('button', { name: 'Menu' }).click(); await ana.waitForTimeout(400); await shot(ana, '6-menu-foldable');
+  check(await ana.evaluate(() => { const [head, body] = [...document.querySelectorAll('.menu > *')].map((e) => e.getBoundingClientRect()); return Math.abs(head!.left - body!.left) < 8 && head!.bottom <= body!.top && Math.abs(head!.width - body!.width) < 16; }), 'the menu has its heading above it, and everything in one column');
+  await ana.getByRole('button', { name: 'Close' }).click();
   await ana.setViewportSize({ width: 390, height: 844 });
 
   // What the share button hands over, on the phones.

@@ -62,7 +62,8 @@ export function Game({ room, view, sending, status, refused, send, rename, tell,
     : refused ?? peek ?? result ?? (clue || view.over ? null : view.news.at(-1)?.text);
   // On a laptop, a clue people can see without the tab in front of them.
   useEffect(() => { document.title = toGuess ? `“${toGuess.word}” – ${room}` : `${room} – Griddy Guessy`; }, [toGuess?.word, room]);
-  return (
+  // (The menu is outside the page's layout, so that nothing of it applies there.)
+  return <>
     <main class="game" style={{ '--n': view.size }}>
       <header>
         <h1>{room}</h1>
@@ -78,9 +79,9 @@ export function Game({ room, view, sending, status, refused, send, rename, tell,
         </>}
         <People room={room} view={view} />
       </section>
-      {menu && <Menu room={room} view={view} send={send} rename={rename} tell={tell} leaveForGood={leaveForGood} close={() => setMenu(false)} />}
     </main>
-  );
+    {menu && <Menu room={room} view={view} send={send} rename={rename} tell={tell} leaveForGood={leaveForGood} close={() => setMenu(false)} />}
+  </>;
 }
 
 /** The bands show the crossing in question. With a clue on the table that is

@@ -35,7 +35,7 @@ const bare = (url: string) => url.replace(/^https?:\/\//, '');
 /** The link itself, with every way to pass it on. */
 export const RoomLink = ({ room, view }: { room: string; view?: View }) => (
   <div class="roomLink">
-    <output>{bare(roomUrl(room))}</output>
+    <output>{bare(roomUrl(room)).split(/(?<=\/)/).map((part) => <>{part}<wbr /></>)}</output>
     <div class="line"><CopyLink room={room} />{canShare() && <ShareLink room={room} view={view} />}</div>
   </div>
 );
