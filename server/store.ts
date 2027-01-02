@@ -10,7 +10,7 @@ import type { Subscription, Subscriptions } from './notify.ts';
 /** Raise this when `State` changes, and add the step from the one before.
  *  People are in the middle of these games: an update must not cost them one.
  *  (server/saves has a game saved by each version, which a test loads.) */
-export const FORMAT = 5;
+export const FORMAT = 6;
 const UPGRADES: Record<number, (s: any) => any> = {
   // Several clues could be out at once. The first stays on the table.
   2: ({ clues, ...s }) => ({ ...s, clue: clues[0] ?? null, guesses: s.guesses.map((g: any) => ({ guesser: null, ...g })) }),
@@ -18,6 +18,8 @@ const UPGRADES: Record<number, (s: any) => any> = {
   3: ({ clue, ...s }) => { if (clue) delete clue.was; return { ...s, clue }; },
   // Whoever held a clue's square too sat it out, and it could be filled in with nobody guessing.
   4: ({ clue, ...s }) => { if (clue) delete clue.knew; return { ...s, clue, guesses: s.guesses.map((g: any) => ({ ...g, guesser: g.guesser ?? g.name })) }; },
+  // Only whoever locked a guess in was kept. (If that is the giver, nobody did: see above.)
+  5: (s) => ({ ...s, guesses: s.guesses.map((g: any) => ({ ...g, votes: g.guesser === g.name ? [] : [{ name: g.guesser, square: g.guess }] })) }),
 };
 
 /** A saved game as this version has it, or null if it can't be. */

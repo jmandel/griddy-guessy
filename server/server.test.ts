@@ -130,7 +130,7 @@ test('the game goes on when it cannot be saved', async () => {
 });
 
 const FIELDS = {
-  guesses: ['clue', 'guess', 'guesser', 'name', 'square', 'word'],
+  guesses: ['clue', 'guess', 'guesser', 'name', 'square', 'votes', 'word'],
   players: ['goneSince', 'name', 'square'],
   clue: ['by', 'id', 'name', 'picks', 'square', 'word'],
 };
@@ -286,7 +286,7 @@ test('whoever gave a clue and went away hears what became of it', async () => {
   ana.ws.close(); await until(() => ana.closed); await settle(); clock.advance(AWAY_FOR * 2);
   ben.say({ type: 'guess', clue: clue.id, square });
   await until(() => ben.view!.solved.length); await settle();
-  expect(sent).toEqual([['Ana', '“salty” was guessed', `Ben said ${label({ size: 5 }, square)} in den. Right!`]]);
+  expect(sent).toEqual([['Ana', '“salty” was guessed', `Ben locked in ${label({ size: 5 }, square)} in den. Right!`]]);
 });
 
 test('once nobody is connected what is waiting is sent, because the machine may be put to sleep', async () => {

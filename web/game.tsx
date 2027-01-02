@@ -79,7 +79,7 @@ export function Game({ room, view, sending, status, refused, send, rename, tell,
           <MyCard view={view} send={send} />
         </>}
         <People room={room} view={view} />
-        {!view.over && <Log view={view} />}
+        <Log view={view} />
       </section>
     </main>
     {menu && <Menu room={room} view={view} send={send} rename={rename} tell={tell} leaveForGood={leaveForGood} close={() => setMenu(false)} />}

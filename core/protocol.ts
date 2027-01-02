@@ -4,7 +4,7 @@
 import { SIZES, type Square, type View } from './game.ts';
 
 /** Raise this when the messages or the view change. */
-export const VERSION = 7;
+export const VERSION = 8;
 /** The oldest pages that still work with this server. One from before then can
  *  only be told to fetch itself again. So that it finds a new one: if the new
  *  page also works with the old server, publish it first. Otherwise raise this

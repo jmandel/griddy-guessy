@@ -111,7 +111,7 @@ describe('clues and guesses', () => {
     r.guess('Ben', 'Ana');
     expect(r.see('Ben').solved).toEqual([{ square, word: 'salty', name: 'Ana' }]);
     expect(openSquares(r.state)).toContain(r.holds('Ana')!);
-    expect(r.headlines.at(-1)).toBe(`Ben guessed ${label(r.state, square)} for “salty”. Right!`);
+    expect(r.headlines.at(-1)).toBe(`Ben locked in ${label(r.state, square)} for “salty”. Right!`);
   });
 
   test('a wrong guess uses up the square, and only the end says which it was', () => {
@@ -150,7 +150,7 @@ describe('clues and guesses', () => {
     const r = new Room().join('Ana', 'Ben', 'Cy').give(4, 'Ana').give(5, 'Ben', 'Cy').clue('Ana');
     const late: Event = { type: 'guess', id: 'Cy', clue: r.clueBy('Ana').id, square: 0 };
     r.guess('Ben', 'Ana').do(late);
-    expect(r.refused).toBe('Ben guessed “from-Ana” first, and it was right.');
+    expect(r.refused).toBe('Ben locked in a guess for “from-Ana” first, and it was right.');
     expect(r.state.guesses.length).toBe(1);
   });
 
@@ -228,11 +228,17 @@ describe('holding the same square', () => {
     expect(r.guess('Ben', 'Ana').see('Ben').solved.length).toBe(1);
   });
 
-  test('everyone can look back at the clues so far, but not at where a missed one belonged', () => {
-    const r = new Room().join('Ana', 'Ben').give(7, 'Ana').give(8, 'Ben').clue('Ana', 'salty').guess('Ben', 'Ana').give(3, 'Ana').clue('Ben', 'briny');
-    r.do({ type: 'guess', id: 'Ana', clue: r.state.clue!.id, square: 20 });
-    expect(r.see('Ana').log).toEqual([{ word: 'salty', name: 'Ana', guesser: 'Ben', guess: 7, right: true }, { word: 'briny', name: 'Ben', guesser: 'Ana', guess: 20, right: false }]);
-    expect(r.see('Ben').log).toEqual(r.see('Ana').log);
+  test('everyone can look back at the clues so far, and who was right, but not at where a missed one belonged', () => {
+    const r = new Room(1, 4).join('Ana', 'Ben', 'Cy', 'Dee').give(7, 'Ana').give(8, 'Ben').give(9, 'Cy', 'Dee');
+    const vote = (id: string, square: Square) => r.do({ type: 'pick', id, clue: r.state.clue!.id, square });
+    r.clue('Ana', 'salty'); vote('Cy', 7); vote('Dee', 2); vote('Ben', 3); r.guess('Ben', 'Ana');
+    expect(r.see('Dee').log).toEqual([{ word: 'salty', name: 'Ana', guesser: 'Ben', guess: 7, right: true, voters: [{ name: 'Cy', right: true }, { name: 'Dee', right: false }, { name: 'Ben', right: true }] }]);
+    // Ben's clue for square 8: Ana and Dee say 5. Cy had it right, and nobody hears that until the end.
+    r.clue('Ben', 'briny'); vote('Cy', 8); vote('Dee', 5); r.do({ type: 'guess', id: 'Ana', clue: r.state.clue!.id, square: 5 });
+    const missed = (c: boolean | null) => ({ word: 'briny', name: 'Ben', guesser: 'Ana', guess: 5, right: false, voters: [{ name: 'Cy', right: c }, { name: 'Dee', right: false }, { name: 'Ana', right: false }] });
+    expect(r.see('Cy').log[1]).toEqual(missed(null));
+    expect(r.playDownTo(0, 'Ana', 'Ben').see('Cy').over).toBe(true);
+    expect(r.see('Cy').log[1]).toEqual(missed(true));
     expect(r.newGrid('Ana').see('Ana').log).toEqual([]);
   });
 

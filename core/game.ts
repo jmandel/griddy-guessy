@@ -61,7 +61,10 @@ export interface Guess {
   guess: Square;
   word: string;
   name: string;
+  /** Whoever locked it in, for everyone. */
   guesser: string;
+  /** Where each of them thought it went at that moment. */
+  votes: { name: string; square: Square }[];
 }
 
 /** Something that happened, as a sentence. Results matter more than comings and goings. */
@@ -175,12 +178,12 @@ function handle(s: State, e: Event, now: number): string | undefined {
     case 'guess': {
       const why = whyNotGuess(s, e.id, e.clue, e.square);
       if (why) return why;
-      const clue = s.clue!;
+      const clue = s.clue!, votes = Object.entries({ ...clue.picks, [e.id]: e.square }).map(([id, square]) => ({ name: s.players[id]!.name, square }));
       s.clue = null;
-      s.guesses.push({ clue: clue.id, square: clue.square, guess: e.square, word: clue.word, name: clue.name, guesser: me.name });
+      s.guesses.push({ clue: clue.id, square: clue.square, guess: e.square, word: clue.word, name: clue.name, guesser: me.name, votes });
       const same = Object.values(s.players).filter((p) => p.square === clue.square);
       for (const p of same) p.square = null;
-      tell(s, `${me.name} guessed ${label(s, e.square)} for “${clue.word}”. ${e.square === clue.square ? 'Right!' : 'That was wrong, and the clue is used up.'}${same.length ? ` ${list(same.map((p) => p.name))} had the same square${openSquares(s).length ? ` and ${same.length > 1 ? 'draw new ones' : 'draws a new one'}` : ''}.` : ''}`, true);
+      tell(s, `${me.name} locked in ${label(s, e.square)} for “${clue.word}”. ${e.square === clue.square ? 'Right!' : 'That was wrong, and the clue is used up.'}${same.length ? ` ${list(same.map((p) => p.name))} had the same square${openSquares(s).length ? ` and ${same.length > 1 ? 'draw new ones' : 'draws a new one'}` : ''}.` : ''}`, true);
       return;
     }
 
@@ -235,7 +238,7 @@ function whyNotGuess(s: State, id: PlayerId, clueId: number, square: Square | nu
   const { clue } = s;
   if (clue?.id !== clueId) {
     const g = s.guesses.find((x) => x.clue === clueId);
-    return g ? `${g.guesser} guessed “${g.word}” first, and it was ${g.guess === g.square ? 'right' : 'wrong'}.` : 'That clue is gone.';
+    return g ? `${g.guesser} locked in a guess for “${g.word}” first, and it was ${g.guess === g.square ? 'right' : 'wrong'}.` : 'That clue is gone.';
   }
   if (clue.by === id) return 'The others guess your clue.';
   if (square === null) return;
@@ -329,8 +332,10 @@ export interface View {
   players: { id: PlayerId; name: string; you: boolean; doing: 'thinking' | 'clue' | 'waiting' | 'away' }[];
   /** `square` only if you gave the clue. */
   clue: { id: number; name: string; word: string; mine: boolean; square: Square | null; picks: { name: string; you: boolean; square: Square }[] } | null;
-  /** Every clue of this grid that has had its guess, in order, as it was played. */
-  log: { word: string; name: string; guesser: string; guess: Square; right: boolean }[];
+  /** Every clue of this grid that has had its guess, in order. A voter is
+   *  `right` or not, or null while that would give away where a missed clue
+   *  belonged, which is only told once the game is over. */
+  log: { word: string; name: string; guesser: string; guess: Square; right: boolean; voters: { name: string; right: boolean | null }[] }[];
   solved: { square: Square; word: string; name: string }[];
   /** `square`, where it really went, only once the game is over. */
   missed: { square: Square | null; guess: Square; word: string; name: string }[];
@@ -353,7 +358,10 @@ export function viewFor(s: State, id: PlayerId, now: number): View | null {
       square: c.by === id ? c.square : null,
       picks: Object.entries(c.picks).map(([pid, square]) => ({ name: s.players[pid]!.name, you: pid === id, square })),
     },
-    log: s.guesses.map(({ word, name, guesser, guess, square }) => ({ word, name, guesser, guess, right: guess === square })),
+    log: s.guesses.map(({ word, name, guesser, guess, square, votes }) => ({
+      word, name, guesser, guess, right: guess === square,
+      voters: votes.map((v) => ({ name: v.name, right: over || guess === square || v.square === guess ? v.square === square : null })),
+    })),
     solved: s.guesses.filter((g) => g.guess === g.square).map(({ square, word, name }) => ({ square, word, name })),
     missed: s.guesses.filter((g) => g.guess !== g.square).map(({ square, guess, word, name }) => ({ square: over ? square : null, guess, word, name })),
     news: s.news,

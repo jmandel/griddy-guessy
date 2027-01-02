@@ -16,7 +16,7 @@ A room is a link. Anyone who opens it is playing. You can belong to many rooms: 
 - Your name is who you are in a room. Coming in from another phone with a name that is there already, you are asked if it is you. If it is, both devices are the same player. If not, you choose another name. Nothing stops someone from saying they are you: a room is for people who trust each other with its link.
 - The game can't get stuck. While two people are here, one of them always has a move, and every clue or guess brings the end nearer. `core/game.test.ts` checks both over random games.
 
-*Clues so far*, under the players, lists what has been guessed in this grid and by whom. A missed clue shows where it was guessed, and not where it belonged until the end.
+*Clues so far*, under the players, lists the clues that have had their guess, and everyone who had voted: bold if they were right, faint if they were wrong, and underlined if they locked it in. A missed clue doesn't show where it belonged, or that somebody had it right, until the end.
 
 Every grid is recorded. *Past grids* in the menu lists the finished ones, and any of them can be gone through clue by clue, guessing for yourself before seeing what the group did. Anyone with the room's link can see its past grids; the one being played is not listed, because its record has everyone's secrets.
 
