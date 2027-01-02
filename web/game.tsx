@@ -27,7 +27,7 @@ interface Props {
 export function Game({ room, view, sending, status, refused, send, rename, tell, leaveForGood }: Props) {
   const [menu, setMenu] = useState(false);
   const { clue } = view;
-  const toGuess = clue && !clue.mine && !clue.youKnew ? clue : null;
+  const toGuess = clue && !clue.mine ? clue : null;
   const result = useLatestResult(view);
   // Whoever comes back, perhaps from a notification, comes back to the game.
   useEffect(() => {
@@ -74,7 +74,7 @@ export function Game({ room, view, sending, status, refused, send, rename, tell,
       <section class="panel">
         {notice && <p class={`news ${notice === result || notice === refused || notice === peek ? 'loud' : ''}`} role="status" key={notice}>{notice}</p>}
         {view.over ? <Over room={room} view={view} send={send} /> : <>
-          <ClueOnTable view={view} lockIn={lockIn} fillIn={() => send({ type: 'fillIn', clue: clue!.id })} />
+          <ClueOnTable view={view} lockIn={lockIn} />
           <MyCard view={view} send={send} />
         </>}
         <People room={room} view={view} />
@@ -110,7 +110,7 @@ function Grid({ view, sending, tap }: { view: View; sending: Guessed | null; tap
   const mine = view.me.square ?? (clue?.mine ? clue.square : null);
   const crossing = moment ? moment.square : sending ? sending.square : view.over ? null : clue ? clue.square ?? voted : mine;
   return (
-    <Board rows={view.rows} cols={view.cols} crossing={crossing} turn={view.turn} class={moment || sending ? 'moment' : clue && !clue.mine && !clue.youKnew ? 'guessing' : ''}>
+    <Board rows={view.rows} cols={view.cols} crossing={crossing} turn={view.turn} class={moment || sending ? 'moment' : clue && !clue.mine ? 'guessing' : ''}>
       {Array.from({ length: view.size ** 2 }, (_, sq) => {
         const name = label(view, sq), [a, b] = wordsOf(view, sq);
         const solved = view.solved.find((s) => s.square === sq), missed = view.missed.find((m) => m.square === sq);
@@ -194,10 +194,10 @@ function MyCard({ view, send }: Pick<Props, 'view' | 'send'>) {
   useLayoutEffect(() => { if (document.activeElement === input.current) input.current?.closest('.mine')?.scrollIntoView({ block: 'nearest' }); }, [view.clue?.id]);
 
   if (lost !== null) {
-    const by = (view.clue?.youKnew && view.clue.square === lost ? view.clue : null) ?? view.solved.find((s) => s.square === lost);
+    const by = view.solved.find((s) => s.square === lost);
     return (
       <div class="mine interrupted">
-        <p>{by ? <>{by.name} gave a clue for {label(view, lost)} before you did: <b>{by.word}</b>.</> : <>{label(view, lost)} was just taken.</>} You have a new square.</p>
+        <p>{by ? <>{label(view, lost)} has been used for {by.name}’s clue, <b>{by.word}</b>.</> : <>{label(view, lost)} has just been used.</>} You have a new square.</p>
         <button class="primary" onClick={() => { setLost(null); if (hasKeyboard) setTimeout(() => input.current?.focus()); }}>Show my new square</button>
       </div>
     );
@@ -221,7 +221,7 @@ function MyCard({ view, send }: Pick<Props, 'view' | 'send'>) {
 function People({ room, view }: { room: string; view: View }) {
   const { clue } = view;
   const here = view.players.filter((p) => !p.you && p.doing !== 'away'), away = view.players.filter((p) => p.doing === 'away').map((p) => p.name);
-  const doing = (p: View['players'][number]) => (p.doing === 'clue' ? 'gave the clue' : clue!.knew.includes(p.name) ? 'knows the answer, from holding the same square' : clue!.picks.some((v) => v.name === p.name) ? 'has voted' : 'is thinking');
+  const doing = (p: View['players'][number]) => (p.doing === 'clue' ? 'gave the clue' : clue!.picks.some((v) => v.name === p.name) ? 'has voted' : 'is thinking');
   return (
     <div class="people">
       {!here.length ? <><p>Nobody else is here. Send them the link, and they can play as soon as they arrive.</p><ShareLink room={room} view={view} /></>

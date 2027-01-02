@@ -105,18 +105,13 @@ export class Rooms {
 
   private join(name: string, c: Connection, device: string, m: Extract<ToServer, { type: 'hello' }>) {
     const room = this.open(name, m.size);
-    let id = this.store.who(name, device), playerName = m.name;
-    const other = namesake(room.state, id, playerName);
+    let id = this.store.who(name, device);
+    const other = namesake(room.state, id, m.name);
     if (other && m.itsMe) id = this.become(room, device, id, other);
-    else if (other) {
-      // (Pages from before version 4 can't ask. Whoever is in the room stays as they are.)
-      const me = room.state.players[id];
-      if (m.version >= 4 || !me) { c.send(m.version >= 4 ? { type: 'taken', name: room.state.players[other]!.name } : { type: 'reload' }); return this.letGo(room); }
-      playerName = me.name;
-    }
+    else if (other) { c.send({ type: 'taken', name: room.state.players[other]!.name }); return this.letGo(room); }
     room.connections.set(c, id);
     this.look(name, c, true); // until the page says otherwise
-    const why = room.apply({ type: 'join', id, name: playerName });
+    const why = room.apply({ type: 'join', id, name: m.name });
     if (why) {
       room.drop(c);
       c.send({ type: 'refused', why });

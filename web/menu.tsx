@@ -30,7 +30,7 @@ export function InEveryRoom({ name, rename }: { name: string | null; rename(name
       <summary>How to play</summary>
       <p>You hold one secret square of the grid. Give a one-word clue that fits both the row word and the column word. Don’t use the words themselves, or a clue that has already been used in this grid.</p>
       <p>There is one clue on the table at a time, and anyone else can guess it. You can write yours meanwhile. A clue can’t be changed or taken back once it is given. Tap a square to vote for it, and everyone sees your name there. Talk it over. Tap it again to take your vote away. When the table agrees, anyone who has voted can press the button to lock their square in for everyone. Each clue gets one guess, and a wrong one loses that square.</p>
-      <p>Someone else may hold the same square as you. Whoever gives a clue first takes it. Anyone else who had it gets a new square, and sits that clue out because they know the answer.</p>
+      <p>Someone else may hold the same square as you. Once a square has had its guess, anyone else who had it gets a new one.</p>
       <p>You get a new square as soon as your clue is guessed. There are no turns: anyone can give the next clue. People can come and go at any time, and the game ends when every square has had its guess.</p>
     </details>
   </>;

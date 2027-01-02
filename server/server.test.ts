@@ -132,7 +132,7 @@ test('the game goes on when it cannot be saved', async () => {
 const FIELDS = {
   guesses: ['clue', 'guess', 'guesser', 'name', 'square', 'word'],
   players: ['goneSince', 'name', 'square'],
-  clue: ['by', 'id', 'knew', 'name', 'picks', 'square', 'word'],
+  clue: ['by', 'id', 'name', 'picks', 'square', 'word'],
 };
 test('a game saved by any earlier version carries on', () => {
   const saves = new URL('./saves/', import.meta.url).pathname;
@@ -441,13 +441,11 @@ test('someone who was in the room as two players can become one, with their noti
   await until(() => ana.left && two.left && tab.left);
 });
 
-test('someone else with the same name takes another, and a page from before the question is not stuck', async () => {
+test('someone else with the same name takes another', async () => {
   const s = start(), ana = new Page(s.port, 'Ana'); await until(() => ana.view);
   const other = new Page(s.port, 'Ana', 'den', 'token-of-another-0123456789'); await until(() => other.taken);
   other.say({ ...hello('Anya'), token: 'token-of-another-0123456789' });
   await until(() => ana.view!.players.length === 2);
-  other.say({ ...hello('Ana'), token: 'token-of-another-0123456789', version: 3 });
-  await Bun.sleep(50);
   expect(ana.view!.players.map((p) => p.name).sort()).toEqual(['Ana', 'Anya']);
 });
 

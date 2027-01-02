@@ -73,12 +73,12 @@ export class Notifier {
     for (const id of Object.keys(after.players)) this.drop(room, id);
     if (now) {
       for (const id of Object.keys(after.players)) {
-        if (id !== now.by && !now.knew.includes(id)) this.tell(room, id, lookedAt(id), { title: now.word, body: `${now.name}’s clue in ${room}. Where does it go?`, room });
+        if (id !== now.by) this.tell(room, id, lookedAt(id), { title: now.word, body: `${now.name}’s clue in ${room}. Where does it go?`, room });
       }
       return;
     }
     const g = after.guesses.at(-1);
-    if (!was || g?.clue !== was.id || g.guesser === null || !after.players[was.by]) return;
+    if (!was || g?.clue !== was.id || !after.players[was.by]) return;
     this.tell(room, was.by, lookedAt(was.by), { title: g.guess === g.square ? `“${g.word}” was guessed` : `“${g.word}” was missed`, body: `${g.guesser} said ${label(after, g.guess)} in ${room}. ${g.guess === g.square ? 'Right!' : `It was ${label(after, g.square)}.`}`, room });
   }
 

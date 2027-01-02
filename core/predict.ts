@@ -7,7 +7,7 @@ import type { ToServer } from './protocol.ts';
 export function predict(view: View, m: ToServer): View {
   const { clue } = view;
   if (m.type === 'pick') {
-    if (clue?.id !== m.clue || clue.mine || clue.youKnew || m.square === view.me.square || view.solved.some((s) => s.square === m.square)) return view;
+    if (clue?.id !== m.clue || clue.mine || view.solved.some((s) => s.square === m.square)) return view;
     const before = clue.picks.findIndex((p) => p.you), picks = clue.picks.filter((p) => !p.you);
     if (m.square !== null) picks.splice(before < 0 ? picks.length : before, 0, { name: view.me.name, you: true, square: m.square });
     return { ...view, clue: { ...clue, picks } };
@@ -20,7 +20,7 @@ export function predict(view: View, m: ToServer): View {
       me: { ...view.me, square: null },
       players: view.players.map((p) => (p.you ? { ...p, doing: 'clue' } : p)),
       // (The id is the server's to give; nobody guesses their own clue.)
-      clue: { id: -1, name: view.me.name, word, mine: true, youKnew: false, knew: [], awaited: [], square, picks: [] },
+      clue: { id: -1, name: view.me.name, word, mine: true, square, picks: [] },
     };
   }
   return view;

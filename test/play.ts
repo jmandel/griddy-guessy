@@ -56,7 +56,7 @@ async function guess(p: Page, word: string, square: string) {
   await p.getByRole('button', { name: `Lock in ${square}` }).click();
   await clue(p, word).waitFor({ state: 'detached' });
 }
-/** `giver` gives a clue and `guesser` guesses it, unless it was filled in because both held the square. */
+/** `giver` gives a clue and `guesser` guesses it. */
 async function turn(giver: Page, guesser: Page, word: string, wrong: boolean) {
   await wait(1000);
   const square = (await mySquare(giver))!;
@@ -65,9 +65,6 @@ async function turn(giver: Page, guesser: Page, word: string, wrong: boolean) {
   await guesser.locator('.clue b, .filled > span').filter({ hasText: new RegExp(`^${word}$`) }).first().waitFor({ timeout: 70_000 });
   if (await clue(guesser, word).count()) {
     const held = await mySquare(guesser);
-    // (Both had it, and Cy, who could guess, is away.)
-    const fill = giver.getByRole('button', { name: 'Fill it in' });
-    if (await fill.count()) { await fill.click(); await clue(guesser, word).waitFor({ state: 'detached' }); return false; }
     guessed = true;
     await guess(guesser, word, wrong ? (await guesser.locator(`.square:not(:has(.filled)):not([data-square=${square}], [data-square=${held}])`).first().getAttribute('data-square'))! : square);
   }
@@ -99,20 +96,16 @@ try {
   if (!process.env.URL) await ben.getByLabel('Your clue').pressSequentially('sand');
   await giveClue(ana, 'sandwich');
   if (!process.env.URL) {
-    await ben.getByText(`gave a clue for ${first} before you did`).waitFor();
-    await ben.keyboard.type('castle'); await ben.keyboard.press('Enter'); await ben.waitForTimeout(200); await shot(ben, '3-interrupted');
-    await ben.getByRole('button', { name: 'Show my new square' }).click();
-    check((await ben.getByLabel('Your clue').inputValue()) === '', 'the rest of a word typed for a taken square does not land on the next one');
-    await ben.getByText(`You had ${first} too`).waitFor();
-    check((await mySquare(ben)) !== first, 'Ana gives a clue first, so Ben is told and gets another square');
+    await clue(ben, 'sandwich').waitFor(); await ben.waitForTimeout(300);
+    check((await mySquare(ben)) === first && (await ben.getByLabel('Your clue').inputValue()) === 'sand' && await ben.getByRole('button', { name: 'Give clue' }).isDisabled(), 'Ana gives a clue for it: Ben keeps his, is not told, and has to wait to give one');
+    check(!(await ben.getByText(/same square/).count()), 'and nobody hears that it is his square too');
   }
   await cy.getByLabel('Your clue').fill('thunderstorm');
   await cy.getByText('You can give yours once Ana’s is guessed.').waitFor();
   check(await cy.getByRole('button', { name: 'Give clue' }).isDisabled(), 'there is one clue on the table at a time, and the next can be written meanwhile');
-  const cys = await mySquare(cy), elsewhere = ['A1', 'B2', 'C3'].find((sq) => sq !== first && sq !== cys)!; // nobody can vote for their own
+  const cys = await mySquare(cy), elsewhere = ['A1', 'B2', 'C3'].find((sq) => sq !== first && sq !== cys)!;
   await cy.locator(`[data-square=${elsewhere}]`).click(); await ana.getByText(`Cy votes ${elsewhere}.`).waitFor(); check(true, 'Ana sees the votes for her clue');
   await ana.getByText('Cy has voted').waitFor();
-  check(await cy.locator('.people').getByText('Ben knows the answer').count() === 1 && !(await cy.locator('.clue').getByText('Ben').count()), 'who can’t guess is said with the players, not with the clue');
   for (const [p, n] of [[ana, 'phone'], [ben, 'laptop'], [cy, 'small-dark-large-text']] as const) { await p.waitForTimeout(250); await shot(p, `3-guessing-${n}`); await noSideways(p, n); }
   // Screens about as wide as they are tall, or wider: everything in sight at once, and nothing squeezed.
   for (const [n, width, height] of [['a foldable opened out', 682, 577], ['a larger one', 852, 760], ['the same, turned', 883, 729], ['a laptop', 1280, 680], ['a tablet', 820, 1106]] as const) {

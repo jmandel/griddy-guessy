@@ -14,7 +14,7 @@ export type Fact =
   /** `square` is null when they took their vote away. */
   | ({ type: 'vote'; square: Square | null } & Who)
   | { type: 'guess'; name: string; square: Square; right: boolean }
-  /** Everyone else held the square too, so it was filled in. */
+  /** Everyone else held the square too. Until January 2027 it was then filled in. */
   | { type: 'filled' }
   /** A clue could be changed or taken back until January 2027. */
   | { type: 'changed'; word: string }
@@ -31,16 +31,16 @@ export function changes(before: State, after: State): Fact[] {
 
   let { clue } = before;
   for (const g of after.guesses.slice(before.guesses.length)) {
-    // A clue can be given and filled in within one move.
+    // (A record that begins partway never saw these clues given.)
     if (clue?.id !== g.clue) {
       const held = Object.entries(was).filter(([, p]) => p.square === g.square), giver = held.find(([, p]) => p.name === g.name);
       say({ type: 'clue', who: giver?.[0] ?? '', name: g.name, square: g.square, word: g.word, same: held.filter((h) => h !== giver).map(([, p]) => p.name) });
     }
-    say(g.guesser === null ? { type: 'filled' } : { type: 'guess', name: g.guesser, square: g.guess, right: g.guess === g.square });
+    say({ type: 'guess', name: g.guesser, square: g.guess, right: g.guess === g.square });
     clue = null;
   }
   const now = after.clue;
-  if (now && !clue) say({ type: 'clue', who: now.by, name: now.name, square: now.square, word: now.word, same: now.knew.map((id) => is[id]?.name ?? was[id]?.name ?? '') });
+  if (now && !clue) say({ type: 'clue', who: now.by, name: now.name, square: now.square, word: now.word, same: Object.entries(is).filter(([id, p]) => id !== now.by && p.square === now.square).map(([, p]) => p.name) });
   if (now) {
     const old = clue?.picks ?? {};
     for (const [who, square] of Object.entries(now.picks)) if (old[who] !== square) say({ type: 'vote', who, name: is[who]!.name, square });

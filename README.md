@@ -7,7 +7,7 @@ A room is a link. Anyone who opens it is playing. You can belong to many rooms: 
 ## Rules
 
 - Everyone holds a random square that has had no clue yet. Two people may hold the same one without knowing.
-- The first to give a clue takes the square. Anyone else who held it is told, gets another square, and sits that clue out, because they know the answer. If everyone else in the room held it, the square is filled in. If only people who are away could guess it, those who are there choose whether to wait for them or fill it in.
+- While a clue is on the table, nobody else can give one. When it has been guessed, right or wrong, its square is used up, and anyone else who held that square draws a new one at random.
 - There is one clue on the table at a time, for everyone to think about. The others can write theirs meanwhile. Once given, a clue can't be changed or taken back. A word that has been guessed can't be a clue again in the same grid.
 - Anyone but the giver can vote for a square by tapping it, and everyone sees whose votes are where. Tapping it again takes the vote away. Anyone who has voted can press the button that locks their square in for the whole table: nobody else has to do anything. Every clue gets one guess. A right guess fills the square. A wrong guess uses it up, and the end shows where it belonged.
 - There are no turns: anyone can give the next clue. The game is over when every square has had its guess.
