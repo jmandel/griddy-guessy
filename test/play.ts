@@ -109,6 +109,7 @@ try {
   const cys = await mySquare(cy), elsewhere = ['A1', 'B2', 'C3'].find((sq) => sq !== first && sq !== cys)!; // nobody can vote for their own
   await cy.locator(`[data-square=${elsewhere}]`).click(); await ana.getByText(`Cy votes ${elsewhere}.`).waitFor(); check(true, 'Ana sees the votes for her clue');
   await ana.getByText('Cy has voted').waitFor();
+  check(await cy.locator('.people').getByText('Ben knows the answer').count() === 1 && !(await cy.locator('.clue').getByText('Ben').count()), 'who can’t guess is said with the players, not with the clue');
   for (const [p, n] of [[ana, 'phone'], [ben, 'laptop'], [cy, 'small-dark-large-text']] as const) { await p.waitForTimeout(250); await shot(p, `3-guessing-${n}`); await noSideways(p, n); }
   // Screens about as wide as they are tall, or wider: everything in sight at once, and nothing squeezed.
   for (const [n, width, height] of [['a foldable opened out', 682, 577], ['a larger one', 852, 760], ['the same, turned', 883, 729], ['a laptop', 1280, 680], ['a tablet', 820, 1106]] as const) {

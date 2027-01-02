@@ -221,7 +221,7 @@ function MyCard({ view, send }: Pick<Props, 'view' | 'send'>) {
 function People({ room, view }: { room: string; view: View }) {
   const { clue } = view;
   const here = view.players.filter((p) => !p.you && p.doing !== 'away'), away = view.players.filter((p) => p.doing === 'away').map((p) => p.name);
-  const doing = (p: View['players'][number]) => (p.doing === 'clue' ? 'gave the clue' : clue!.knew.includes(p.name) ? 'had the same square' : clue!.picks.some((v) => v.name === p.name) ? 'has voted' : 'is thinking');
+  const doing = (p: View['players'][number]) => (p.doing === 'clue' ? 'gave the clue' : clue!.knew.includes(p.name) ? 'knows the answer, from holding the same square' : clue!.picks.some((v) => v.name === p.name) ? 'has voted' : 'is thinking');
   return (
     <div class="people">
       {!here.length ? <><p>Nobody else is here. Send them the link, and they can play as soon as they arrive.</p><ShareLink room={room} view={view} /></>

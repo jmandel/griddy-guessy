@@ -11,14 +11,11 @@ interface Props {
 export function ClueOnTable({ view, lockIn }: Props) {
   const { clue } = view;
   if (!clue) return null;
-  const facts = [
-    ...(clue.knew.length ? [`${clue.knew.join(' and ')} had the same square.`] : []),
-    ...clue.picks.filter((p) => !p.you).map((p) => `${p.name} votes ${label(view, p.square)}.`),
-  ].join(' ');
+  const votes = clue.picks.filter((p) => !p.you).map((p) => `${p.name} votes ${label(view, p.square)}.`).join(' ');
   return (
     <section key={clue.mine ? 'mine' : clue.id} class="clue">
       <h2><small>{clue.mine ? `Your clue for ${label(view, clue.square!)}` : `${clue.name}’s clue`}</small><Word key={clue.word} text={clue.word} /></h2>
-      {facts && <p>{facts}</p>}
+      {votes && <p>{votes}</p>}
       {clue.mine ? !clue.picks.length && <p>Someone else has to guess it.</p>
         : clue.youKnew ? <p>You had {label(view, clue.square!)} too, so the others guess this one.</p>
         : <Guessing view={view} lockIn={lockIn} />}
