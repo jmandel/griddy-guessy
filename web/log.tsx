@@ -16,7 +16,7 @@ export function Log({ view }: { view: View }) {
           <small>{t.name}’s clue{t.voters.length > 0 && ': '}{t.voters.toSorted((a, b) => rank(a) - rank(b)).map((v, i) => <>{i > 0 && ', '}<Voter key={v.name} {...v} locked={v.name === t.guesser} /></>)}</small>
         </li>
       ))}</ol>
-      <p><Voter name="Bold" right locked={false} /> was right, <Voter name="faint" right={false} locked={false} /> was wrong, and <Voter name="underlined" right={null} locked /> locked it in.{view.log.some((t) => t.voters.some((v) => v.right === null)) && <> <Voter name="Plain" right={null} locked={false} /> voted for a different square than the one locked in. You will see who was right when the grid is over.</>}</p>
+      <p><Voter name="Bold" right locked={false} /> was right, <Voter name="faint" right={false} locked={false} /> was wrong, and <Voter name="underlined" right={null} locked /> locked it in.{view.log.some((t) => t.voters.some((v) => v.right === null)) && <> <Voter name="Plain" right={null} locked={false} /> will be revealed at the end of the game.</>}</p>
     </details>
   );
 }
