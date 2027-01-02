@@ -63,7 +63,7 @@ export function Game({ room, view, sending, status, refused, send, rename, tell,
   // On a laptop, a clue people can see without the tab in front of them.
   useEffect(() => { document.title = toGuess ? `“${toGuess.word}” – ${room}` : `${room} – Griddy Guessy`; }, [toGuess?.word, room]);
   return (
-    <main class="game">
+    <main class="game" style={{ '--n': view.size }}>
       <header>
         <h1>{room}</h1>
         <p>{view.solved.length} right{view.missed.length > 0 && `, ${view.missed.length} wrong`}{!view.over && `, ${view.left} left`}</p>

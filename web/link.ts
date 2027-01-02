@@ -204,7 +204,8 @@ export class Link {
     ws?.close();
     clearTimeout(this.overdue); this.overdue = 0;
     if (this.ended) return;
-    if (idle) { this.paused = true; return this.o.onStatus('paused'); }
+    // (In the background it comes back by itself when looked at, so there is nothing to say.)
+    if (idle) { this.paused = true; if (document.visibilityState === 'visible') this.o.onStatus('paused'); return; }
     this.cutOff ||= setTimeout(() => this.o.onStatus('cut off'), CUT_OFF_AFTER) as unknown as number;
     this.retry = setTimeout(() => this.open(), Math.min(5000, 300 * 2 ** this.tries++)) as unknown as number;
   }

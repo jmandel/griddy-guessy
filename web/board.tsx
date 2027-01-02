@@ -11,7 +11,8 @@ const longestWord = (text: string) => Math.max(...text.split(/[\s-]+/).map((w) =
  *  (`--w` is the word's measured width in ems). */
 export function Tile({ name, word, missed, lost }: { name: string; word: string; missed?: boolean; lost?: boolean }) {
   useFonts();
-  const stretch = longestWord(word) >= 9 ? 62 : 75;
+  // (4.5 ems are as wide as the card, at its largest size.)
+  const stretch = [100, 88, 75].find((s) => measure(word, s) <= 4.5) ?? 62;
   return (
     <span class={`tile ${missed ? 'missed' : lost ? 'lost' : 'filled'}`}>
       <b>{name}</b>
@@ -20,11 +21,11 @@ export function Tile({ name, word, missed, lost }: { name: string; word: string;
   );
 }
 
-/** A word beside the grid, as large as there is room for. */
-function Word({ text }: { text: string }) {
-  const stretch = longestWord(text) >= 9 ? 66 : 80, parts = text.split(' ');
-  const width = Math.max(...parts.map((w) => measure(w, stretch)));
-  return <span class={parts.length > 1 ? 'two' : ''} style={{ fontStretch: `${stretch}%`, '--w': width.toFixed(3), '--whole': (parts.length > 1 ? measure(text, stretch) : width).toFixed(3) }}>{text}</span>;
+/** A word beside the grid, or standing on end above it: never set narrow,
+ *  which is harder to read. Two words may take two lines beside the grid. */
+function Word({ text, above }: { text: string; above?: boolean }) {
+  const width = Math.max(...(above ? [text] : text.split(' ')).map((w) => measure(w, 100)));
+  return <span style={{ '--w': width.toFixed(3) }}>{text}</span>;
 }
 
 /** How wide a text is in ems, set as narrow as its length calls for. */
@@ -76,7 +77,7 @@ export function Board({ rows, cols, crossing, turn = 0, class: cls = '', childre
   useFonts();
   return (
     <div class={`board ${['dealt', 'turned', 'flipped', 'turned'][turn]} ${crossing === null ? 'plain' : arriving ? 'bandsArrive' : ''} ${cls}`} style={{ '--n': size, '--r': Math.floor(at / size), '--c': at % size }}>
-      <div class="cols">{cols.map((w, i) => <div key={w} style={{ '--i': i }}><Word text={w} /><small>{'ABCDE'[i]}</small></div>)}</div>
+      <div class="cols">{cols.map((w, i) => <div key={w} style={{ '--i': i }}><Word above text={w} /><small>{'ABCDE'[i]}</small></div>)}</div>
       <div class="rows">{rows.map((w, i) => <div key={w} style={{ '--i': i }}><small>{i + 1}</small><Word text={w} /></div>)}</div>
       <div class="squares">
         <svg viewBox={`0 0 ${size} ${size}`} preserveAspectRatio="none" aria-hidden="true"><path d={lines} /></svg>

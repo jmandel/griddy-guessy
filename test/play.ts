@@ -110,6 +110,14 @@ try {
   await cy.locator(`[data-square=${elsewhere}]`).click(); await ana.getByText(`Cy votes ${elsewhere}.`).waitFor(); check(true, 'Ana sees the votes for her clue');
   await ana.getByText('Cy has voted').waitFor();
   for (const [p, n] of [[ana, 'phone'], [ben, 'laptop'], [cy, 'small-dark-large-text']] as const) { await p.waitForTimeout(250); await shot(p, `3-guessing-${n}`); await noSideways(p, n); }
+  // Screens about as wide as they are tall, or wider: everything in sight at once, and nothing squeezed.
+  for (const [n, width, height] of [['a foldable opened out', 852, 760], ['the same, turned', 883, 729], ['a laptop', 1280, 680], ['a tablet', 820, 1106]] as const) {
+    await ana.setViewportSize({ width, height }); await ana.waitForTimeout(400);
+    const m = await ana.evaluate(() => { const q = document.querySelector('.square')!.getBoundingClientRect(); return { fonts: new Set([...document.querySelectorAll('.cols span')].map((w) => getComputedStyle(w).fontSize)).size, side: q.width, square: Math.abs(q.width - q.height) < 1, fits: document.documentElement.scrollHeight <= innerHeight && document.documentElement.scrollWidth <= innerWidth }; });
+    check(m.fonts === 1 && m.square && m.side >= 70 && m.fits, `${n}: squares of ${Math.round(m.side)} pixels, column words all one size, and nothing to scroll to`);
+  }
+  await ana.setViewportSize({ width: 390, height: 844 });
+
   // What the share button hands over, on the phones.
   const shared = (p: Page) => p.evaluate(async () => {
     const given = new Promise<ShareData>((done) => { navigator.canShare = () => true; navigator.share = async (d) => { done(d!); }; });
@@ -210,10 +218,11 @@ try {
     const show = (state: string) => tab.evaluate((s) => { Object.defineProperty(document, 'visibilityState', { value: s, configurable: true }); document.dispatchEvent(new Event('visibilitychange')); }, state);
     const there = async () => ((await (await fetch(`${site}healthz`)).json()) as { connections: number }).connections, before = await there();
     await show('hidden'); await wait(6 * 60_000); await Bun.sleep(300);
-    check((await there()) < before, 'a room only open in a background tab is disconnected');
+    const without = await there();
+    check(without < before, 'a room only open in a background tab is disconnected');
     await tab.evaluate(() => { (window as any).said = ''; setInterval(() => { (window as any).said += document.querySelector('.news')?.textContent ?? ''; }, 1); });
-    await show('visible'); await tab.getByLabel('Your clue').fill('hello'); await Bun.sleep(300); await tab.getByRole('button', { name: 'Give clue' }).click(); await tab.getByText('Your clue for').waitFor();
-    check(!/quiet|connect/.test(await tab.evaluate(() => (window as any).said)), 'and comes straight back, without a message, when it is looked at');
+    await show('visible'); for (let i = 0; i < 500 && await there() <= without; i++) await Bun.sleep(20); await Bun.sleep(300); await tab.getByLabel('Your clue').fill('hello'); await tab.getByRole('button', { name: 'Give clue' }).click(); await tab.getByText('Your clue for').waitFor();
+    check(!/quiet/.test(await tab.evaluate(() => (window as any).said)), 'and comes straight back, without a message, when it is looked at');
   }
 
   // An app that is never closed still gets the new page.

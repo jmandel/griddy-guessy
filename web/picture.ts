@@ -3,7 +3,7 @@
 import { label, type View } from '../core/game.ts';
 
 const INK = '#12173a', QUIET = '#565d7e', LINE = '#c3cae0', ACROSS = '#8db9ff', DOWN = '#ffe04a', TILE = '#e8eefc', EDGE = '#bccbf0';
-const WIDTH = 1080, PAD = 56, SIDE = 276, HEAD = 264;
+const WIDTH = 1080, PAD = 56, SIDE = 306, HEAD = 332;
 
 /** `address`: the room's, without the https. */
 export async function picture(view: View, room: string, address: string): Promise<Blob | null> {
@@ -42,11 +42,10 @@ export async function picture(view: View, room: string, address: string): Promis
   for (let i = 0; i < n; i++) {
     const mid = y0 + cell * (i + .5);
     write(String(i + 1), PAD + 38, mid, 50, 60, { weight: 800, align: 'center', stretch: 'normal' });
-    write(view.rows[i]!, PAD + 74, mid, 54, SIDE - 90);
+    write(view.rows[i]!, PAD + 74, mid, 44, SIDE - 88, { stretch: 'normal' });
     write('ABCDE'[i]!, x0 + cell * (i + .5), y0 - 34, 50, 60, { weight: 800, align: 'center', stretch: 'normal' });
     g.save(); g.translate(x0 + cell * (i + .5), y0 - 72); g.rotate(-Math.PI / 2);
-    const lines = view.cols[i]!.split(' ');
-    lines.forEach((w, k) => write(w, 0, (k - (lines.length - 1) / 2) * 46, lines.length > 1 ? 46 : 54, HEAD - 90));
+    write(view.cols[i]!, 0, 0, 44, HEAD - 88, { stretch: 'normal' });
     g.restore();
   }
   g.strokeStyle = LINE; g.lineWidth = 2; g.beginPath();
@@ -60,7 +59,9 @@ export async function picture(view: View, room: string, address: string): Promis
     g.strokeStyle = right ? EDGE : LINE; g.stroke();
     const color = right ? INK : QUIET;
     write(label(view, square), mid, y + cell * .4, cell * .4, cell, { weight: right ? 800 : 500, stretch: 'semi-condensed', align: 'center', color });
-    const px = write(word, mid, y + cell * .76, cell * .2, cell * .86, { align: 'center', color });
+    // As wide as fits without being any smaller.
+    const stretch = ['normal', 'semi-condensed', 'condensed'].find((s) => { g.font = `600 ${s} ${cell * .2}px Archivo`; return g.measureText(word).width <= cell * .86; }) ?? 'extra-condensed';
+    const px = write(word, mid, y + cell * .76, cell * .2, cell * .86, { align: 'center', color, stretch });
     if (!right) { const w = g.measureText(word).width; g.fillStyle = QUIET; g.fillRect(mid - w / 2, y + cell * .76, w, px * .09); }
   };
   for (const s of view.solved) tile(s.square, s.word, true);

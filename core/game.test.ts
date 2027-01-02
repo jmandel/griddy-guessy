@@ -1,8 +1,11 @@
-import { describe, expect, test } from 'bun:test';
+import { describe, expect, test, setDefaultTimeout } from 'bun:test';
 import { AWAY_AFTER, FORGOTTEN_AFTER, MAX_MEMBERS, MAX_PLAYERS, isOver, label, newRoom, nextChange, openSquares, step, viewFor, type Event, type Square, type State } from './game.ts';
 import { CARDS, wordShown } from './cards.ts';
 import { predict } from './predict.ts';
 import { changes, factsSoFar, resultOf, turnsOf, type At, type Fact } from './record.ts';
+
+// Many random games: seconds of work, and more on a busy machine.
+setDefaultTimeout(60_000);
 
 /** A room being played: players are known by name, and time is a number. */
 class Room {

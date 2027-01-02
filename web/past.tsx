@@ -69,7 +69,7 @@ function Replay({ room, grid }: { room: string; grid: GridRecord }) {
   const filled = (sq: Square) => before.find((t) => t.square === sq && settled(t));
 
   return (
-    <main class="game review">
+    <main class="game review" style={{ '--n': grid.size }}>
       <header>
         <h1>{day(grid.started)}</h1>
         <p>{turn ? `Clue ${at + 1} of ${turns.length}` : `${turns.length} clues`}</p>
